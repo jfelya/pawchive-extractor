@@ -114,16 +114,12 @@ func (r *Router) Handle(ctx context.Context, u Update) []Reply {
 }
 
 func (r *Router) pair(chat, user int64, text string) []Reply {
-	fields := strings.Fields(text)
-	cmd := ""
-	if len(fields) > 0 {
-		cmd = strings.ToLower(strings.TrimPrefix(fields[0], "/"))
-		if i := strings.Index(cmd, "@"); i >= 0 {
-			cmd = cmd[:i]
-		}
-	}
-	if cmd == "start" && len(fields) > 1 &&
-		strings.EqualFold(fields[1], r.Cfg.PairingCode) && r.Cfg.PairingCode != "" {
+	code := strings.TrimSpace(r.Cfg.PairingCode)
+
+	// Accept "/start CODE", "/start@bot CODE", "CODE" alone, or any message that
+	// contains the code (Telegram's START button sends a bare /start).
+	matched := code != "" && strings.Contains(strings.ToUpper(text), strings.ToUpper(code))
+	if matched {
 		r.mu.Lock()
 		r.Cfg.ChatID = chat
 		r.Cfg.UserID = user
@@ -140,7 +136,13 @@ func (r *Router) pair(chat, user int64, text string) []Reply {
 		}
 		return []Reply{{ChatID: chat, Text: "✅ Chat autorizado. Envíame un enlace o /ayuda."}}
 	}
-	return []Reply{{ChatID: chat, Text: "🔒 No autorizado.\nEnvía /start con el código que imprimió el setup."}}
+	if r.Log != nil {
+		r.Log.Printf("pairing attempt from chat %d: %q", chat, truncate(text, 60))
+	}
+	if len(strings.Fields(text)) == 1 && strings.HasPrefix(strings.ToLower(text), "/start") {
+		return []Reply{{ChatID: chat, Text: "🔒 Falta el código.\nEnvía: /start TUCÓDIGO (con espacio)."}}
+	}
+	return []Reply{{ChatID: chat, Text: "🔒 No autorizado.\nEnvía /start seguido del código, separado por un espacio."}}
 }
 
 func (r *Router) command(ctx context.Context, chat int64, text string) []Reply {
