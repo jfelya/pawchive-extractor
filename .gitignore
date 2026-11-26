@@ -1,0 +1,26 @@
+# Build output
+/build/
+/PawchiveExtractor.exe
+*.exe
+*.dll
+*.so
+*.dylib
+*.syso
+
+# Wails generated bindings (recreated by `wails build`)
+/frontend/wailsjs/
+
+# Local runtime data
+index.json
+*.bak
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Superpowers local state
+.superpowers/

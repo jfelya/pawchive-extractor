@@ -1,0 +1,14 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "pawchive-extractor",
+  "outputfilename": "PawchiveExtractor",
+  "author": {
+    "name": ""
+  },
+  "info": {
+    "companyName": "",
+    "productName": "Pawchive Extractor",
+    "productVersion": "0.1.0",
+    "comments": "Local archive manager for pawchive.pw"
+  }
+}

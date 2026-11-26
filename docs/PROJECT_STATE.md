@@ -1,0 +1,172 @@
+# Estado del proyecto — Pawchive Extractor
+
+Última actualización: 2026-11-25
+
+Documento de contexto autoritativo. Para detalles de diseño, ver
+`docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md`; para la paleta,
+`docs/design/color-system.md`; para la organización de archivos descargados,
+`C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE.md`.
+
+## Qué es
+
+Aplicación de escritorio para Windows que archiva posts de creadores de
+pawchive.pw (Patreon, Fanbox y otros servicios de la API), descargando la mejor
+resolución disponible, organizando por creador/post y convirtiendo a WebP.
+
+- Stack: **Wails v2** (Go + WebView2), frontend HTML/CSS/JS sin framework.
+- El sitio **nunca se renderiza**: solo HTTP + JSON, sin ejecutar su JavaScript.
+- Binario único de ~13 MB en la raíz del proyecto (`PawchiveExtractor.exe`).
+
+## Compilar y ejecutar
+
+```powershell
+.\build.ps1      # compila y copia el exe a la raíz
+```
+
+- Go 1.23+ y Wails v2 en el PATH.
+- `wails build` deja además `build\bin\PawchiveExtractor.exe`.
+- No requiere instalador ni runtime adicional (WebView2 viene con Windows 11).
+
+## Arquitectura
+
+```
+main.go / app.go        arranque Wails y métodos expuestos a la UI
+frontend/               index.html, style.css, app.js (sin build step)
+internal/pawchive/      cliente API, modelos, rate limiter con reintentos
+internal/resolve/       candidatos por archivo (HD → firmada → preview)
+internal/download/      descarga atómica, UA propio, validación por bytes
+internal/imageproc/     Lanczos + cwebp embebido (SHA fijado)
+internal/naming/        nombres Windows y romanización kana
+internal/store/         índice JSON por post, migración de claves
+internal/winproc/       procesos hijos sin ventana de consola
+cmd/probe/              diagnóstico de un post por consola
+docs/                   diseño, paleta, estado
+```
+
+Flujo: UI → `app.go` → índice (¿ya descargado?) → API → resolver → descarga →
+imageproc → disco → índice.
+
+## Red
+
+- Una conexión de API, 1 req/s (burst 2), retiros 1→2→4→8 s con jitter y
+  respeto a `Retry-After` ante 429/5xx.
+- El servidor de archivos `n*.pawchive.pw` responde **403 sin `User-Agent`** y
+  también con UA de navegador sin cabeceras de navegador. El downloader envía
+  `pawchive-extractor/0.2` (verificado 200).
+- Allowlist de hosts: solo `pawchive.pw` y subdominios.
+
+## Resolución de archivos
+
+1. Archivo completo: `server + "/data" + path` (+ `?f=nombre`).
+2. URL firmada temporal (`temp_url`) si existe.
+3. Preview: `img.pawchive.pw/thumbnail/data + path` (lado mayor ≤ 800 px).
+
+Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestra.
+
+## Imagen
+
+- Filtro base (equivalente a XnConvert): lado mayor 1920, Lanczos, `cwebp`
+  `-q 85 -m 6 -f 20 -sharpness 0 -sharp_yuv -metadata none`.
+- Previews: calidad 99; si el WebP supera el peso del original se baja la
+  calidad por pasos (96/93/90); siempre se entrega WebP.
+- Upscale opcional de previews (Lanczos + afilado a 1280) con tope de peso ~2×
+  el original.
+- Tras una conversión verificada se elimina el original (configurable con
+  "Conservar originales", apagado por defecto).
+- `cwebp.exe` 1.5.0 va embebido y se verifica por SHA-256 al extraerlo.
+
+## Índice de descargas
+
+`%APPDATA%\PawchiveExtractor\index.json`:
+
+- Clave `servicio|postID|rutaOrigen`; el ID del post evita colisiones cuando un
+  mismo archivo aparece en varios posts.
+- Campos: `dest`, `sha256`, `bytes`, `name`, `orig_path`, `source`, `kind`,
+  `title`, `downloaded_at`.
+- `hashes`: `sha256 → clave`.
+- `isDownloaded` exige registro **y** archivo en disco; si falta, se reintenta.
+  La opción **Recordar descargas sin el archivo** (Ajustes, activada por defecto)
+  hace que baste el registro: mover o borrar las carpetas no provoca re-descargas.
+- **Gestión del índice**: en Ajustes se lista por artista (registros, tamaño,
+  cuántos sin archivo) con opción de borrar un artista o todo el índice. Al
+  descargar algo ya registrado, la app pregunta si quieres bajarlo de nuevo.
+- `VerifyIndex` al arrancar reubica archivos movidos por nombre.
+- Migración automática de claves antiguas `servicio|ruta` al cargar.
+- Antes de reorganizar archivos: copiar a `.bak`, actualizar `dest`/`sha`/`bytes`
+  y reparar por hash los que queden sin archivo.
+
+## Interfaz
+
+- Ventana maximizada con controles nativos. Tema oscuro por defecto y claro;
+  ES/EN.
+- **Inicio**: búsqueda, pills de recientes y fijos (lewdua, EggCandy,
+  Alextheantear).
+- **Creadores**: directorio del sitio; al abrir un creador muestra sus posts con
+  paginación `‹ 1 2 3 … N ›` (50 por página, total leído del sitio).
+- **Descargas**: tarjetas por post con progreso, resultado por archivo, enlaces
+  externos y "Abrir carpeta".
+- Modal de post: visor ajustado a la ventana, archivos con casillas y enlaces.
+- Selección: "Seleccionar todo" solo lo visible; el botón de descarga alterna
+  entre *Descargar todo* y *Descargar seleccionados*; con búsqueda activa
+  descarga todos los resultados de todas las páginas.
+
+## Seguridad
+
+- Sin render del sitio; solo parseo de texto/JSON.
+- CSP: `script-src 'self'`; imágenes solo de `pawchive.pw`, `img.pawchive.pw` y
+  `data:`.
+- Allowlist de hosts y validación de `service`/`user`.
+- Validación por magic bytes; HTML se rechaza con cualquier extensión.
+- No se ejecuta nada descargado; `cwebp` es el único binario externo y va
+  embebido con hash fijado.
+- Enlaces externos se abren en el navegador del sistema.
+
+## Limitaciones conocidas
+
+- La API no expone el total de resultados de una búsqueda; el paginador muestra
+  "Página X" en modo búsqueda.
+- El progreso es por archivo, no agregado por post.
+- El historial de descargas no persiste entre sesiones (solo el índice).
+- `waifu2x` y kemono quedaron documentados como módulos futuros, no integrados.
+
+## Trabajo de organización de archivos (fuera de la app)
+
+- **AlexTheAnteater / 10 Meters Tall**: 269 páginas → 14 volúmenes de 20 páginas
+  + Extras; páginas 129-131 reemplazadas por PNG del ZIP y convertidas a WebP
+  1408×1920; 547 registros del índice reapuntados. El usuario comprimió luego
+  cada volumen en un ZIP: el índice apunta a esos ZIP.
+- **Lewdua / Natasha**: 167 posts → 70 historias + Extras (Making Of, Polls,
+  Illustrations, Videos); 1166 imágenes de historia, duplicados eliminados; 1348
+  registros reapuntados. Igual que Alex, hoy comprimido por historia en ZIP y el
+  índice apunta a cada ZIP.
+- **EggCandy**: 21 posts con ZIP → solo carpeta inglesa extraída y convertida
+  (165 WebP, lado mayor 1920), imágenes sueltas y portadas eliminadas, ZIP
+  originales conservados en `_zips_original`; 385 registros (incluye los tres
+  posts "Camgirl" recuperados desde el backup) apuntando a los WebP.
+
+### Archivos comprimidos como destino
+
+Si el usuario comprime las carpetas finales, el índice se puede actualizar
+apuntando `dest` al `.zip` correspondiente (mismo `sha256`/`bytes` para todos los
+registros de ese ZIP). La app no lee dentro del ZIP, pero `isDownloaded` sigue
+siendo verdadero y no vuelve a descargar. Es la solución usada aquí para
+`10 Meters Tall` y `Natasha - lewdua`.
+
+Guía reutilizable: `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE.md`.
+
+## Documentos
+
+| Archivo | Contenido |
+|---|---|
+| `README.md` | Uso, características y estado resumido |
+| `docs/PROJECT_STATE.md` | Este documento: contexto y estado autoritativo |
+| `docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md` | Diseño original + actualizaciones |
+| `docs/design/color-system.md` | Paleta reutilizable |
+| `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE.md` | Organización de archivos descargados |
+
+## Pruebas
+
+`go test ./...` cubre cliente API, resolver, descarga (UA, fallback, magic
+bytes), naming/romanización, store (claves por post, migración), imageproc
+(encoder embebido, resize, upscale, tope de tamaño) y la app (ParseInput,
+parseo de creadores, isDownloaded, guardado de tamaño WebP).

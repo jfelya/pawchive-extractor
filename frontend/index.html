@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https://pawchive.pw https://img.pawchive.pw data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pawchive Extractor</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">P</div>
+      <div class="brand-name">Pawchive<small>Extractor</small></div>
+    </div>
+
+    <button class="nav-item active" data-view="home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+      <span data-i18n="nav.home">Inicio</span>
+    </button>
+    <button class="nav-item" data-view="creators">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.2 2.9-5 6.5-5s6.5 1.8 6.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 15.2c3.2.2 6 1.8 6 4.8"/></svg>
+      <span data-i18n="nav.creators">Creadores</span>
+    </button>
+    <button class="nav-item" data-view="downloads">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+      <span data-i18n="nav.downloads">Descargas</span>
+    </button>
+    <button class="nav-item" data-view="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+      <span data-i18n="nav.settings">Ajustes</span>
+    </button>
+
+    <div class="sidebar-foot">
+      <div class="storage">
+        <div class="row-between"><span data-i18n="storage.indexed">Archivos registrados</span><b id="idxCount">0</b></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="topbar">
+      <div class="search" id="searchBox">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="creatorInput" placeholder="Nombre, URL de creador o de post…" data-i18n-ph="top.placeholder">
+        <button class="icon-btn small" id="clearInput" title="Limpiar" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="spacer"></div>
+      <div class="seg">
+        <button id="lang-es" class="on">ES</button>
+        <button id="lang-en">EN</button>
+      </div>
+      <button class="icon-btn" id="themeBtn" title="Tema">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+      </button>
+    </header>
+
+    <main>
+      <div id="notice" class="notice" hidden>
+        <span class="notice-dot"></span>
+        <span id="noticeText"></span>
+      </div>
+      <!-- ===== HOME ===== -->
+      <section id="view-home">
+        <div class="home-head">
+          <h2 data-i18n="home.title">Encuentra un creador</h2>
+          <p data-i18n="home.subtitle">Escribe un nombre como <b>Maplestar</b> o pega un enlace de pawchive.pw.</p>
+        </div>
+        <div class="pill-group">
+          <div class="pill-label" data-i18n="home.recent">Recientes</div>
+          <div class="pills" id="recentPills"></div>
+          <div class="hint" id="noRecent" data-i18n="home.noRecent">Todavía no has abierto ningún creador.</div>
+        </div>
+        <div class="pill-group">
+          <div class="pill-label" data-i18n="home.fixed">Fijos</div>
+          <div class="pills" id="basePills"></div>
+        </div>
+        <div id="homeStatus" class="home-status" hidden></div>
+        <div id="creatorResults" class="creator-grid"></div>
+      </section>
+
+      <!-- ===== CREATORS ===== -->
+      <section id="view-creators" hidden>
+        <div id="directoryPane">
+          <div class="home-head">
+            <h2 data-i18n="dir.title">Creadores del sitio</h2>
+            <p data-i18n="dir.subtitle">Los creadores que muestra pawchive.</p>
+          </div>
+          <div id="dirStatus" class="home-status" hidden></div>
+          <div id="dirGrid" class="creator-grid"></div>
+        </div>
+
+        <div id="creatorWrap" hidden>
+          <div class="hero">
+            <div class="hero-banner" id="heroBanner"></div>
+            <div class="hero-body">
+              <div class="avatar" id="avatar">?</div>
+              <div class="hero-info">
+                <div class="hero-title">
+                  <h1 id="creatorName">—</h1>
+                  <span class="chip patreon" id="creatorService">—</span>
+                </div>
+                <div class="hero-meta">
+                  <span><b id="loadedCount">0</b> <span data-i18n="hero.loaded">posts</span></span>
+                  <span id="pageInfo"></span>
+                  <span id="creatorId"></span>
+                </div>
+              </div>
+              <div class="hero-actions">
+                <button class="btn ghost" id="refreshBtn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg>
+                  <span data-i18n="hero.refresh">Actualizar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="banner warn" id="previewBanner" hidden>
+            <b data-i18n="banner.previewTitle">Solo preview</b>
+            <span data-i18n="banner.previewText">Los archivos originales no están archivados para este creador. Lo máximo disponible es 800 px.</span>
+          </div>
+
+          <div class="toolbar">
+            <div class="search small">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="postSearch" placeholder="Buscar dentro del creador…" data-i18n-ph="search.creator">
+            </div>
+            <div class="seg">
+              <button id="layoutGrid" class="on" title="Galería">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+              </button>
+              <button id="layoutList" title="Lista">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+              </button>
+            </div>
+            <button class="btn" id="selectAllBtn" data-i18n="sel.all">Seleccionar todo</button>
+            <button class="btn primary" id="dlBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+              <span id="dlBtnLabel" data-i18n="hero.downloadAll">Descargar todo</span>
+            </button>
+            <span class="count" id="resultCount"></span>
+          </div>
+
+          <div class="grid" id="grid"></div>
+          <div class="list" id="list" hidden></div>
+
+          <div class="more">
+            <div class="paginator" id="paginator"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== DOWNLOADS ===== -->
+      <section id="view-downloads" hidden>
+        <div class="section-title">
+          <h2 data-i18n="dl.title">Descargas</h2>
+          <span id="dlSubtitle"></span>
+        </div>
+
+        <div class="dl-summary">
+          <div class="stat"><span id="statActive">0</span><small data-i18n="dl.active">activas</small></div>
+          <div class="stat ok"><span id="statDone">0</span><small data-i18n="dl.done">completadas</small></div>
+          <div class="stat warn"><span id="statFail">0</span><small data-i18n="dl.failed">con error</small></div>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="clearDone" data-i18n="dl.clear">Limpiar completadas</button>
+        </div>
+
+        <div id="jobs" class="jobs"></div>
+        <div id="jobsEmpty" class="jobs-empty" data-i18n="dl.empty">Todavía no hay descargas en esta sesión.</div>
+        <div id="dlLog" class="log"></div>
+      </section>
+
+      <!-- ===== SETTINGS ===== -->
+      <section id="view-settings" hidden>
+        <div class="section-title">
+          <h2 data-i18n="set.title">Ajustes</h2>
+          <span data-i18n="set.subtitle">Procesado de imagen y descargas</span>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3 data-i18n="set.folder">Carpeta de descargas</h3></div>
+          <div class="panel-body">
+            <div class="field">
+              <div class="fl" data-i18n="set.folderLabel">Destino<small>Se crea una subcarpeta por creador y por post</small></div>
+              <div class="inline">
+                <input class="text" id="cfgDest" style="width:380px">
+                <button class="btn" id="pickFolder" data-i18n="set.pick">Elegir…</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3 data-i18n="set.webp">Conversión a WebP</h3>
+            <div class="switch on" id="cfgWebP"></div>
+          </div>
+          <div class="panel-body">
+            <div class="field">
+              <div class="fl" data-i18n="set.quality">Calidad<small>Equivalente a la barra de XnConvert</small></div>
+              <div class="inline">
+                <input type="range" id="cfgQuality" min="0" max="100" value="85">
+                <span id="cfgQualityVal" class="mono">85</span>
+              </div>
+            </div>
+            <div class="field">
+              <div class="fl" data-i18n="set.maxside">Lado mayor máximo<small>Solo reduce, nunca amplía</small></div>
+              <div class="inline"><input class="num" id="cfgMaxSide" value="1920"><span class="hint">px</span></div>
+            </div>
+            <div class="field">
+              <div class="fl" data-i18n="set.previewQuality">Calidad de previews<small>99 % por defecto. Solo se aplica cuando la descarga es un preview.</small></div>
+              <div class="inline"><input class="num" id="cfgPreviewQuality" value="99"><span class="hint">%</span></div>
+            </div>
+            <div class="field"><div class="fl" data-i18n="set.method">Método de compresión</div><input class="num" id="cfgMethod" value="6"></div>
+            <div class="field"><div class="fl" data-i18n="set.filter">Fuerza del filtro</div><input class="num" id="cfgFilter" value="20"></div>
+            <div class="field"><div class="fl" data-i18n="set.sharp">Nitidez del filtro</div><input class="num" id="cfgSharp" value="0"></div>
+            <div class="field"><div class="fl" data-i18n="set.sharpyuv">Conversión RGB→YUV nítida</div><div class="switch on" id="cfgSharpYUV"></div></div>
+            <div class="field"><div class="fl" data-i18n="set.keep">Conservar originales</div><div class="switch on" id="cfgKeep"></div></div>
+            <p class="note warn" id="webpWarn" hidden></p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3 data-i18n="set.upscale">Mejorar previews (upscale)</h3>
+            <div class="switch" id="cfgUpscale"></div>
+          </div>
+          <div class="panel-body">
+            <div class="field">
+              <div class="fl" data-i18n="set.upscaleInfo">Lanczos + nitidez suave<small>No añade detalle real; solo percepción.</small></div>
+              <input class="num" id="cfgUpscaleTo" value="1280">
+            </div>
+            <p class="note" data-i18n="set.upscaleNote">Alternativa documentada: waifu2x / Real-ESRGAN (módulo opcional).</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3 data-i18n="set.downloads">Descargas</h3></div>
+          <div class="panel-body">
+            <div class="field">
+              <div class="fl" data-i18n="set.remember">Recordar descargas sin el archivo<small>No vuelve a descargar lo registrado aunque muevas o borres las carpetas.</small></div>
+              <div class="switch on" id="cfgRemember"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3 data-i18n="set.index">Índice de descargas</h3>
+            <div class="inline">
+              <button class="btn" id="idxRefresh" data-i18n="set.indexRefresh">Actualizar</button>
+              <button class="btn ghost" id="idxClearAll" data-i18n="set.indexClearAll">Borrar todo</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <p class="note" data-i18n="set.indexNote">Registros por artista. Borrar un artista hace que la app olvide esas descargas; los archivos no se tocan.</p>
+            <div id="idxList" class="idx-list"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3 data-i18n="set.net">Red y cortesía</h3></div>
+          <div class="panel-body">
+            <div class="field"><div class="fl" data-i18n="set.rate">Peticiones por segundo<small>Evita el bloqueo 429</small></div><input class="num" id="cfgRate" value="1"></div>
+            <div class="field"><div class="fl" data-i18n="set.concurrency">Descargas simultáneas</div><input class="num" id="cfgConcurrency" value="2"></div>
+          </div>
+        </div>
+
+        <button class="btn primary" id="saveCfg" data-i18n="set.save">Guardar ajustes</button>
+        <span id="saveState" class="hint" style="margin-left:10px"></span>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- modal -->
+<div class="modal" id="modal">
+  <div class="sheet">
+    <div class="sheet-head">
+      <span class="chip" id="mBadge">—</span>
+      <h2 id="mTitle">—</h2>
+      <div class="spacer"></div>
+      <button class="icon-btn" id="mClose">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div>
+        <div class="gallery">
+          <button class="gbtn" id="gPrev">‹</button>
+          <div class="preview" id="mPreview"></div>
+          <button class="gbtn" id="gNext">›</button>
+        </div>
+        <div class="gcount" id="gCount"></div>
+        <div class="m-meta" id="mMeta"></div>
+        <div class="strip" id="gStrip"></div>
+      </div>
+      <div>
+        <div class="preview-note" id="mPreviewNote" hidden></div>
+        <div class="inline" style="margin-bottom:8px">
+          <button class="btn primary" id="mDownload" style="flex:1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span data-i18n="post.download">Descargar post</span>
+          </button>
+        </div>
+        <div class="inline" style="margin-bottom:12px">
+          <button class="btn" id="mSelectAll" data-i18n="post.selectAll">Seleccionar todo</button>
+          <button class="btn" id="mDownloadSel" disabled data-i18n="post.downloadSel">Descargar seleccionados</button>
+        </div>
+        <div class="filelist" id="mFiles"></div>
+        <div id="mLinks"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
