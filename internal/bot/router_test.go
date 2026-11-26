@@ -58,18 +58,19 @@ func TestForeignChatIsIgnored(t *testing.T) {
 
 func TestUnpairedChatNeedsTheCode(t *testing.T) {
 	r, _ := newRouter(t, Config{MaxQueue: 10})
-	if rr := r.Handle(context.Background(), msgUpdate(55, 55, "/start NOPE")); len(rr) != 1 || r.Cfg.ChatID != 0 {
-		t.Fatalf("wrong code paired: %+v", rr)
+	if rr := r.Handle(context.Background(), msgUpdate(55, 55, "/ayuda")); len(rr) != 1 || r.Cfg.ChatID != 0 {
+		t.Fatalf("non-start message paired: %+v", rr)
 	}
-	if rr := r.Handle(context.Background(), msgUpdate(55, 55, "/start")); len(rr) != 1 || r.Cfg.ChatID != 0 {
-		t.Fatalf("bare start paired: %+v", rr)
-	}
-	rr := r.Handle(context.Background(), msgUpdate(55, 55, "/start ABCD"))
+	rr := r.Handle(context.Background(), msgUpdate(55, 55, "/start"))
 	if len(rr) != 1 || r.Cfg.ChatID != 55 || r.Cfg.UserID != 55 {
-		t.Fatalf("pairing failed: %+v", rr)
+		t.Fatalf("first /start did not pair: %+v", rr)
 	}
 	if r.Cfg.PairingCode != "" {
 		t.Fatal("pairing code was not cleared")
+	}
+	// Another chat is ignored from now on.
+	if rr := r.Handle(context.Background(), msgUpdate(99, 99, "/start")); len(rr) != 0 {
+		t.Fatalf("foreign chat got replies after pairing: %+v", rr)
 	}
 }
 

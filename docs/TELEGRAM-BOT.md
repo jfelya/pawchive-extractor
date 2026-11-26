@@ -35,8 +35,10 @@ Código de emparejamiento: 7KQ4M2
 En Telegram, abre @tu_bot y envía:  /start 7KQ4M2
 ```
 
-Ese código autoriza **un** chat. Se borra al emparejar y nadie más recibe
-respuesta (los intentos ajenos se ignoran y quedan en el log).
+También vale un `/start` a secas mientras esté sin emparejar: el primer
+`/start` reclama el bot para ese chat. Después, cualquier otro chat se ignora
+(en silencio, con una línea en el log). El código sigue sirviendo para
+emparejar sin escribir `/start`.
 
 Alternativas:
 
@@ -106,6 +108,8 @@ registrados se omiten.
 ## Seguridad
 
 - Allowlist de chat y usuario; el resto se ignora en silencio y se registra.
+  El emparejamiento inicial es el primer `/start` (o el código); hazlo justo
+  después de crear el bot y comprueba `chatId` en `bot.json`.
 - Sin shell, sin rutas arbitrarias, sin borrados. Solo `core.ParseInput` decide
   qué es un enlace.
 - El token nunca se escribe en logs, respuestas ni en el repositorio; si se

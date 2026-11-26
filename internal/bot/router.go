@@ -116,10 +116,19 @@ func (r *Router) Handle(ctx context.Context, u Update) []Reply {
 func (r *Router) pair(chat, user int64, text string) []Reply {
 	code := strings.TrimSpace(r.Cfg.PairingCode)
 
-	// Accept "/start CODE", "/start@bot CODE", "CODE" alone, or any message that
-	// contains the code (Telegram's START button sends a bare /start).
+	// Bootstrap: while unpaired, the first /start claims the bot for that chat.
+	// The pairing code still works, and any other chat is ignored afterwards.
+	// This exists because Telegram's START button sends a bare /start.
+	isStart := false
+	if f := strings.Fields(text); len(f) > 0 {
+		cmd := strings.ToLower(strings.TrimPrefix(f[0], "/"))
+		if i := strings.Index(cmd, "@"); i >= 0 {
+			cmd = cmd[:i]
+		}
+		isStart = cmd == "start"
+	}
 	matched := code != "" && strings.Contains(strings.ToUpper(text), strings.ToUpper(code))
-	if matched {
+	if matched || isStart {
 		r.mu.Lock()
 		r.Cfg.ChatID = chat
 		r.Cfg.UserID = user
