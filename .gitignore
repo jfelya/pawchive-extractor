@@ -1,6 +1,6 @@
 # Build output
-/build/
-/PawchiveExtractor.exe
+/build/bin/
+/build/windows/*.syso
 *.exe
 *.dll
 *.so
@@ -12,6 +12,7 @@
 
 # Local runtime data
 index.json
+bot.json
 *.bak
 *.log
 
