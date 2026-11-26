@@ -56,11 +56,22 @@ $env:PAWCHIVE_BOT_TOKEN = "123:ABC"   # solo para pruebas; no se guarda
 
 Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
 
+Sin ventana de consola:
+
+```powershell
+.\PawchiveBot.exe -background   # se lanza oculto y vuelve al instante
+```
+
+Para pararlo, cierra `PawchiveBot.exe` desde el Administrador de tareas o usa
+`taskkill /IM PawchiveBot.exe`. El modo `-background` no afecta a `-setup` ni a
+`-dry-run`, que siguen usando la consola.
+
 ## Comandos
 
 | Comando | Qué hace |
 |---|---|
 | `/ayuda` | Lista de comandos y qué enlaces acepta |
+| `/artistas` | Top 10 de pawchive por popularidad (se actualiza) |
 | `/ver <enlace>` | Navegar un creador o abrir un post con preview |
 | `/buscar <texto>` | Buscar dentro del creador abierto, o en todo el sitio |
 | `/estado` | Post actual, archivo, %, cola, fallos y PC |
@@ -73,7 +84,12 @@ Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
 
 ## Navegar desde el bot
 
-- `/ver <creador>` muestra 5 posts por página con `◀ ▶`; cada botón abre el post.
+- `/artistas` muestra el **top 10 de pawchive por popularidad** (el mismo orden
+  que el sitio en `/artists?sort_by=favorited`), con `🔄 Actualizar`. Al elegir
+  uno se abre su lista de posts.
+- `/ver <creador>` muestra 8 posts por página con `◀ ▶`. Solo carga más posts
+  cuando avanzas, así un creador con cientos de entradas no cuesta 10 peticiones
+  de golpe.
 - Al abrir un post se envía su **preview** (800 px) con la lista de archivos.
 - Cada archivo es una casilla `☐/☑`; `⬇️ Seleccionados (N)` encola solo esos.
 - `⬇️ Todo` encola el post completo y `🖼 Previews` manda un álbum con hasta 8

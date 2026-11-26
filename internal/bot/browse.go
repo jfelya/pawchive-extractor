@@ -11,7 +11,7 @@ import (
 	"pawchive-extractor/internal/resolve"
 )
 
-const pageSize = 5
+const pageSize = 8
 
 // browseSession is one chat's position in the browser.
 type browseSession struct {
@@ -22,6 +22,8 @@ type browseSession struct {
 
 	Posts   []pawchive.PostSummary
 	Page    int
+	Total   int
+	HasMore bool
 	ListMsg int
 
 	Post      *pawchive.Post
@@ -81,11 +83,14 @@ func (r *Router) view(ctx context.Context, chat int64, raw string) []Reply {
 }
 
 func (r *Router) startCreator(ctx context.Context, chat int64, service, user string) []Reply {
+	if !core.ValidService(service) || !idRe.MatchString(user) {
+		return r.reply(chat, "Ese creador no parece válido.")
+	}
 	name := r.E.CreatorName(ctx, service, user)
 	if name == "" {
 		name = user
 	}
-	posts, err := r.fetchPosts(ctx, service, user, "", 100)
+	posts, err := r.E.ListPosts(ctx, service, user, 0, "")
 	if err != nil {
 		return r.reply(chat, "No pude leer el creador: "+err.Error())
 	}
@@ -93,7 +98,12 @@ func (r *Router) startCreator(ctx context.Context, chat int64, service, user str
 		return r.reply(chat, name+" no tiene posts visibles.")
 	}
 	s := r.session(chat)
-	*s = browseSession{Service: service, User: user, Creator: name, Posts: posts, Selected: map[int]bool{}}
+	*s = browseSession{
+		Service: service, User: user, Creator: name,
+		Posts: posts, Selected: map[int]bool{},
+		Total:   r.E.CreatorTotal(ctx, service, user),
+		HasMore: len(posts) == pawchive.PageSize,
+	}
 	return []Reply{r.listReply(chat, s)}
 }
 
@@ -132,6 +142,8 @@ func (r *Router) search(ctx context.Context, chat int64, query string) []Reply {
 		s.Posts = posts
 		s.Page = 0
 		s.Query = q
+		s.Total = 0
+		s.HasMore = false
 		return []Reply{r.listReply(chat, s)}
 	}
 	posts, err := r.E.SearchPosts(ctx, q, 0)
@@ -146,7 +158,16 @@ func (r *Router) search(ctx context.Context, chat int64, query string) []Reply {
 }
 
 func (r *Router) listReply(chat int64, s *browseSession) Reply {
-	pages := (len(s.Posts) + pageSize - 1) / pageSize
+	pages := 0
+	if s.Total > 0 {
+		pages = (s.Total + pageSize - 1) / pageSize
+	}
+	if pages == 0 {
+		pages = (len(s.Posts) + pageSize - 1) / pageSize
+		if s.HasMore {
+			pages++
+		}
+	}
 	if pages == 0 {
 		pages = 1
 	}
@@ -367,11 +388,28 @@ func (r *Router) browseCallback(ctx context.Context, cb *CallbackQuery) []Reply 
 	case "p":
 		var n int
 		fmt.Sscanf(parts[len(parts)-1], "%d", &n)
+		r.ensurePosts(ctx, s, n)
 		s.Page = n
 		rep := r.listReply(chat, s)
 		rep.Edit = s.ListMsg
 		rep.CallbackID = cb.ID
 		return []Reply{rep}
+	case "a":
+		seg := strings.SplitN(data, ":", 3)
+		if len(seg) != 3 {
+			return []Reply{{ChatID: chat, Answer: "Artista inválido.", CallbackID: cb.ID}}
+		}
+		out := r.startCreator(ctx, chat, seg[1], seg[2])
+		for i := range out {
+			out[i].CallbackID = cb.ID
+		}
+		return out
+	case "r":
+		out := r.artists(ctx, chat)
+		for i := range out {
+			out[i].CallbackID = cb.ID
+		}
+		return out
 	case "o":
 		var idx int
 		fmt.Sscanf(parts[len(parts)-1], "%d", &idx)
@@ -442,6 +480,61 @@ func (r *Router) browseCallback(ctx context.Context, cb *CallbackQuery) []Reply 
 		return []Reply{rep}
 	}
 	return []Reply{{ChatID: chat, Answer: "Ese botón ya no vale."}}
+}
+
+// ensurePosts lazily loads the API page that contains the requested page, so
+// creators with hundreds of posts do not cost 10+ requests up front.
+func (r *Router) ensurePosts(ctx context.Context, s *browseSession, page int) {
+	if !s.HasMore || s.Query != "" {
+		return
+	}
+	need := (page + 1) * pageSize
+	for s.HasMore && len(s.Posts) < need {
+		more, err := r.E.ListPosts(ctx, s.Service, s.User, len(s.Posts), "")
+		if err != nil {
+			return
+		}
+		s.Posts = append(s.Posts, more...)
+		if len(more) < pawchive.PageSize {
+			s.HasMore = false
+		}
+	}
+}
+
+// artists shows the site's current top creators by popularity.
+func (r *Router) artists(ctx context.Context, chat int64) []Reply {
+	hits, err := r.E.TopCreators(ctx, 10)
+	if err != nil {
+		return r.reply(chat, "No pude leer el top de pawchive: "+err.Error())
+	}
+	if len(hits) == 0 {
+		return r.reply(chat, "El sitio no devolvió artistas ahora mismo.")
+	}
+	var b strings.Builder
+	b.WriteString("🏆 Top 10 de pawchive\nPor popularidad. Pulsa uno para ver sus posts.\n\n")
+	var kb [][]Button
+	for i, h := range hits {
+		name := h.Name
+		if name == "" {
+			name = h.User
+		}
+		fmt.Fprintf(&b, "%d. %s · %s\n", i+1, truncRunes(name, 40), h.ServiceLabel)
+		kb = append(kb, []Button{{Text: fmt.Sprintf("%d. %s", i+1, truncRunes(name, 36)), Data: "a:" + h.Service + ":" + h.User}})
+	}
+	kb = append(kb, []Button{{Text: "🔄 Actualizar", Data: "r:top"}})
+	rep := Reply{ChatID: chat, Text: b.String(), Keyboard: &Keyboard{Rows: kb}}
+	r.mu.Lock()
+	if r.topMsg == nil {
+		r.topMsg = map[int64]int{}
+	}
+	rep.Edit = r.topMsg[chat]
+	r.mu.Unlock()
+	rep.Track = func(id int, _ bool) {
+		r.mu.Lock()
+		r.topMsg[chat] = id
+		r.mu.Unlock()
+	}
+	return []Reply{rep}
 }
 
 func truncRunes(s string, n int) string {

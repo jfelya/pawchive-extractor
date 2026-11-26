@@ -20,6 +20,7 @@ type Engine interface {
 	LoadConfig() error
 	CreatorName(ctx context.Context, service, user string) string
 	CreatorTotal(ctx context.Context, service, user string) int
+	TopCreators(ctx context.Context, n int) ([]core.CreatorHit, error)
 	ListPosts(ctx context.Context, service, user string, offset int, query string) ([]pawchive.PostSummary, error)
 	SearchPosts(ctx context.Context, q string, offset int) ([]pawchive.PostSummary, error)
 	GetPost(ctx context.Context, service, user, id string) (*pawchive.Post, error)
@@ -50,10 +51,10 @@ type Reply struct {
 	Answer     string // callback toast
 	CallbackID string // set when the reply answers a button press
 
-	Photo       string  // send as a photo with Text as caption
-	CaptionEdit int     // photo message id whose caption to edit
-	Delete      int     // message id to delete first
-	Album       []string // photo URLs to send as one album
+	Photo       string                      // send as a photo with Text as caption
+	CaptionEdit int                         // photo message id whose caption to edit
+	Delete      int                         // message id to delete first
+	Album       []string                    // photo URLs to send as one album
 	Track       func(msgID int, photo bool) // remembers the sent message
 }
 
@@ -78,6 +79,7 @@ type Router struct {
 	mu       sync.Mutex
 	pending  map[string]pendingCreator
 	sessions map[int64]*browseSession
+	topMsg   map[int64]int
 }
 
 var idRe = regexp.MustCompile(`^[0-9]+$`)
@@ -88,6 +90,7 @@ func NewRouter(cfg Config, q *queue.Queue, e Engine) *Router {
 		Cfg: cfg, Q: q, E: e,
 		pending:  map[string]pendingCreator{},
 		sessions: map[int64]*browseSession{},
+		topMsg:   map[int64]int{},
 	}
 }
 
@@ -195,6 +198,8 @@ func (r *Router) runCommand(ctx context.Context, chat int64, cmd, rest string) [
 		return r.reply(chat, helpText)
 	case "ver", "browse":
 		return r.view(ctx, chat, rest)
+	case "artistas", "artists", "top":
+		return r.artists(ctx, chat)
 	case "buscar", "search":
 		return r.search(ctx, chat, rest)
 	case "estado", "status":

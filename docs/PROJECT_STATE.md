@@ -142,9 +142,12 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   expanden en posts (máx. 2.000). Resumen al cerrar cada lote + `/detalle`.
 - Comandos: `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`,
   `/detalle`, `/silenciar`, `/ayuda`.
-- Navegador visual: `/ver <creador>` pagina 5 posts con botones, abre el post
-  con su preview, permite marcar archivos (`☐/☑`), descargar solo esos o todo,
-  y `/buscar` dentro del creador o en todo el sitio.
+- Navegador visual: `/ver <creador>` pagina 8 posts con botones (carga perezosa),
+  abre el post con su preview, permite marcar archivos (`☐/☑`), descargar solo
+  esos o todo, y `/buscar` dentro del creador o en todo el sitio.
+- `/artistas` muestra el top 10 real de pawchive por popularidad
+  (`/artists?sort_by=favorited&order=desc`), con botón de actualizar.
+- Se lanza sin ventana con `-background` (relanza el proceso oculto).
 - La cola se escribe antes de empezar cada job: matar el proceso no pierde
   trabajo; al arrancar, lo `running` vuelve a `queued` y los archivos ya
   registrados se omiten.

@@ -222,6 +222,20 @@ func (c *Core) ListCreators(ctx context.Context) ([]CreatorHit, error) {
 	return parseCreators(body), nil
 }
 
+// TopCreators returns the site's most popular creators, as the site itself
+// ranks them. The list changes over time; it is fetched on demand.
+func (c *Core) TopCreators(ctx context.Context, n int) ([]CreatorHit, error) {
+	body, err := c.API.GetText(ctxOr(ctx), "/artists?sort_by=favorited&order=desc")
+	if err != nil {
+		return nil, err
+	}
+	hits := parseCreators(body)
+	if n > 0 && len(hits) > n {
+		hits = hits[:n]
+	}
+	return hits, nil
+}
+
 // SearchCreators queries the site's creator directory so creators that are not
 // in the local index can be discovered. It parses text only.
 func (c *Core) SearchCreators(ctx context.Context, query string) ([]CreatorHit, error) {

@@ -26,12 +26,23 @@ func (f *fakeEngine) CreatorName(context.Context, string, string) string {
 	return f.name
 }
 func (f *fakeEngine) CreatorTotal(context.Context, string, string) int { return f.total }
+func (f *fakeEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error) {
+	return []core.CreatorHit{
+		{Service: "patreon", User: "5043939", Name: "Lewdua", ServiceLabel: "Patreon"},
+		{Service: "fanbox", User: "59261102", Name: "EggCandy", ServiceLabel: "Fanbox"},
+		{Service: "patreon", User: "79018763", Name: "AlexTheAnteater", ServiceLabel: "Patreon"},
+	}, nil
+}
 func (f *fakeEngine) ListPosts(_ context.Context, _, _ string, offset int, query string) ([]pawchive.PostSummary, error) {
 	f.query = query
-	if offset > 0 {
+	if offset >= len(f.posts) {
 		return nil, nil
 	}
-	return f.posts, nil
+	end := offset + pawchive.PageSize
+	if end > len(f.posts) {
+		end = len(f.posts)
+	}
+	return f.posts[offset:end], nil
 }
 func (f *fakeEngine) SearchPosts(context.Context, string, int) ([]pawchive.PostSummary, error) {
 	return f.posts, nil

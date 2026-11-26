@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +19,7 @@ func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
 		t.Fatal(err)
 	}
 	var posts []pawchive.PostSummary
-	for i := 1; i <= 6; i++ {
+	for i := 1; i <= 10; i++ {
 		posts = append(posts, pawchive.PostSummary{
 			ID: string(rune('0' + i)), Service: "patreon", User: "123",
 			Title: "Post " + string(rune('0'+i)),
@@ -121,3 +122,63 @@ func TestSearchInsideCreatorUsesTheQuery(t *testing.T) {
 		t.Fatalf("creator query not passed to the API: %q", eng.query)
 	}
 }
+
+func TestArtistsListShowsSeedsAndOpensOne(t *testing.T) {
+	r, _, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/artistas"))
+	if len(rr) != 1 || rr[0].Keyboard == nil {
+		t.Fatalf("artists reply = %+v", rr)
+	}
+	if !strings.Contains(rr[0].Text, "Top 10") {
+		t.Fatalf("missing header:\n%s", rr[0].Text)
+	}
+	data := ""
+	for _, row := range rr[0].Keyboard.Rows {
+		for _, b := range row {
+			if b.Data == "a:patreon:5043939" && strings.Contains(b.Text, "Lewdua") {
+				data = b.Data
+			}
+		}
+	}
+	if data == "" {
+		t.Fatalf("Lewdua seed missing: %+v", rr[0].Keyboard.Rows)
+	}
+	out := r.Handle(context.Background(), callback(data))
+	if len(out) != 1 || out[0].Keyboard == nil || !strings.Contains(out[0].Text, "página 1/2") {
+		t.Fatalf("selecting an artist did not open its posts: %+v", out)
+	}
+}
+
+func TestLazyPagingLoadsMorePosts(t *testing.T) {
+	q, err := queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &fakeEngine{name: "Big", total: 120}
+	for i := 1; i <= 120; i++ {
+		eng.posts = append(eng.posts, pawchive.PostSummary{
+			ID: fmt.Sprintf("%d", i), Service: "patreon", User: "123",
+			Title: fmt.Sprintf("Post %d", i),
+		})
+	}
+	r := NewRouter(Config{ChatID: 1, UserID: 1, MaxQueue: 10}, q, eng)
+	r.SaveCfg = func(Config) error { return nil }
+
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/ver patreon/123"))
+	if !strings.Contains(rr[0].Text, "página 1/15") {
+		t.Fatalf("page count did not use the creator total:\n%s", rr[0].Text)
+	}
+	rr[0].Track(10, false)
+	if n := len(r.session(1).Posts); n != 50 {
+		t.Fatalf("initial load = %d posts, want one API page", n)
+	}
+
+	out := r.Handle(context.Background(), callback("p:7"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "página 8/15") {
+		t.Fatalf("lazy page failed: %+v", out)
+	}
+	if n := len(r.session(1).Posts); n < 64 {
+		t.Fatalf("page 8 needs 64 posts loaded, got %d", n)
+	}
+}
+

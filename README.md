@@ -40,14 +40,15 @@ Abre el `.exe` y pega una URL de creador o de post en la barra superior:
 Encola descargas desde el móvil con el mismo motor, índice y carpeta que la app.
 
 ```powershell
-.\PawchiveBot.exe -setup     # pide el token de @BotFather y da un código
-.\PawchiveBot.exe            # déjalo abierto; long polling, sin puertos
+.\PawchiveBot.exe -setup       # pide el token de @BotFather y da un código
+.\PawchiveBot.exe -background  # sin ventana de consola; vuelve al instante
 ```
 
 Envía un enlace de post (se encola al momento) o de creador (descargar todo o
-ver posts). `/ver <enlace>` navega con previews y casillas para elegir archivos;
-`/buscar <texto>` busca dentro del creador. Además: `/estado`, `/cola`,
-`/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
+ver posts). `/artistas` muestra el top 10 real de pawchive; `/ver <enlace>`
+navega con previews y casillas para elegir archivos; `/buscar <texto>` busca
+dentro del creador. Además: `/estado`, `/cola`, `/pausa`, `/reanudar`,
+`/cancelar <id>`, `/detalle`.
 El PC debe estar encendido: las descargas corren aquí. Guía completa:
 [docs/TELEGRAM-BOT.md](docs/TELEGRAM-BOT.md).
 

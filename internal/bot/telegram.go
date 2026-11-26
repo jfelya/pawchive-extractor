@@ -15,9 +15,9 @@ import (
 
 // Update is one Telegram update.
 type Update struct {
-	UpdateID int64            `json:"update_id"`
-	Message  *Message         `json:"message"`
-	Callback *CallbackQuery   `json:"callback_query"`
+	UpdateID int64          `json:"update_id"`
+	Message  *Message       `json:"message"`
+	Callback *CallbackQuery `json:"callback_query"`
 }
 
 // Message is a Telegram message.

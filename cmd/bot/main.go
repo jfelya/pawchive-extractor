@@ -24,13 +24,14 @@ const version = "0.1.0"
 
 func main() {
 	var (
-		dir       = flag.String("dir", "", "data directory (default: %APPDATA%\\PawchiveExtractor)")
-		setup     = flag.Bool("setup", false, "store the token and print the pairing code")
-		token     = flag.String("token", "", "bot token (setup only; prefer the prompt or PAWCHIVE_BOT_TOKEN)")
-		chat      = flag.Int64("chat", 0, "chat id to authorize (setup only)")
-		dryRun    = flag.String("dry-run", "", "print the router's reply to a message without network or downloads")
-		supervise = flag.Bool("supervise", false, "restart the bot if it dies (max 3 times in 10 minutes)")
-		showVer   = flag.Bool("version", false, "print the version")
+		dir        = flag.String("dir", "", "data directory (default: %APPDATA%\\PawchiveExtractor)")
+		setup      = flag.Bool("setup", false, "store the token and print the pairing code")
+		token      = flag.String("token", "", "bot token (setup only; prefer the prompt or PAWCHIVE_BOT_TOKEN)")
+		chat       = flag.Int64("chat", 0, "chat id to authorize (setup only)")
+		dryRun     = flag.String("dry-run", "", "print the router's reply to a message without network or downloads")
+		supervise  = flag.Bool("supervise", false, "restart the bot if it dies (max 3 times in 10 minutes)")
+		background = flag.Bool("background", false, "run detached with no console window")
+		showVer    = flag.Bool("version", false, "print the version")
 	)
 	flag.Parse()
 
@@ -66,6 +67,17 @@ func main() {
 	if cfg.Token == "" {
 		fmt.Println("No hay token. Ejecuta:  PawchiveBot.exe -setup")
 		os.Exit(1)
+	}
+
+	if *background && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
+		if instanceExists() {
+			fmt.Println("PawchiveBot ya está en ejecución.")
+			return
+		}
+		if err := detachSelf(); err != nil {
+			fatal(err)
+		}
+		return
 	}
 
 	release, ok := singleInstance()
@@ -333,6 +345,12 @@ func (dryEngine) CreatorName(context.Context, string, string) string {
 	return "Creador de prueba"
 }
 func (dryEngine) CreatorTotal(context.Context, string, string) int { return 12 }
+func (dryEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error) {
+	return []core.CreatorHit{
+		{Service: "patreon", User: "1", Name: "Artista de prueba 1", ServiceLabel: "Patreon"},
+		{Service: "fanbox", User: "2", Name: "Artista de prueba 2", ServiceLabel: "Fanbox"},
+	}, nil
+}
 func (dryEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
 	return dryPosts(), nil
 }
@@ -378,6 +396,7 @@ func superviseChild() int {
 		cmd := exec.Command(exe, args...)
 		cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
 		cmd.Env = append(os.Environ(), "PAWCHIVE_BOT_CHILD=1")
+		hideChild(cmd)
 		err := cmd.Run()
 		if time.Since(window) > 10*time.Minute {
 			starts = 0
@@ -394,6 +413,7 @@ func superviseChild() int {
 }
 
 var commands = []bot.BotCommand{
+	{Command: "artistas", Description: "Top 10 de pawchive por popularidad"},
 	{Command: "ver", Description: "Navegar posts con previews"},
 	{Command: "buscar", Description: "Buscar posts por texto"},
 	{Command: "estado", Description: "Qué se está descargando ahora"},
