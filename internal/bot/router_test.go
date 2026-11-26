@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,9 @@ import (
 type fakeEngine struct {
 	total int
 	name  string
+	posts []pawchive.PostSummary
+	post  *pawchive.Post
+	query string
 }
 
 func (f *fakeEngine) Config() core.Config { return core.DefaultConfig() }
@@ -22,12 +26,27 @@ func (f *fakeEngine) CreatorName(context.Context, string, string) string {
 	return f.name
 }
 func (f *fakeEngine) CreatorTotal(context.Context, string, string) int { return f.total }
-func (f *fakeEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
-	return nil, nil
+func (f *fakeEngine) ListPosts(_ context.Context, _, _ string, offset int, query string) ([]pawchive.PostSummary, error) {
+	f.query = query
+	if offset > 0 {
+		return nil, nil
+	}
+	return f.posts, nil
+}
+func (f *fakeEngine) SearchPosts(context.Context, string, int) ([]pawchive.PostSummary, error) {
+	return f.posts, nil
+}
+func (f *fakeEngine) GetPost(_ context.Context, _, _, id string) (*pawchive.Post, error) {
+	if f.post == nil || f.post.ID != id {
+		return nil, errNoPost
+	}
+	return f.post, nil
 }
 func (f *fakeEngine) DownloadPost(context.Context, core.Request) ([]core.FileResult, error) {
 	return nil, nil
 }
+
+var errNoPost = errors.New("no post")
 
 func newRouter(t *testing.T, cfg Config) (*Router, *queue.Queue) {
 	t.Helper()

@@ -194,7 +194,7 @@ func (w *Worker) download(ctx context.Context, job queue.Job) {
 
 	results, err := w.E.DownloadPost(ctx, core.Request{
 		Service: job.Service, User: job.User, Creator: job.Creator,
-		PostID: job.PostID, AllowPreview: true,
+		PostID: job.PostID, Paths: job.Paths, AllowPreview: true,
 	})
 	st := tally(results)
 	if err != nil {

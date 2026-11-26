@@ -21,6 +21,8 @@ type Engine interface {
 	CreatorName(ctx context.Context, service, user string) string
 	CreatorTotal(ctx context.Context, service, user string) int
 	ListPosts(ctx context.Context, service, user string, offset int, query string) ([]pawchive.PostSummary, error)
+	SearchPosts(ctx context.Context, q string, offset int) ([]pawchive.PostSummary, error)
+	GetPost(ctx context.Context, service, user, id string) (*pawchive.Post, error)
 	DownloadPost(ctx context.Context, req core.Request) ([]core.FileResult, error)
 }
 
@@ -47,6 +49,12 @@ type Reply struct {
 	Edit       int    // message id to edit instead of sending
 	Answer     string // callback toast
 	CallbackID string // set when the reply answers a button press
+
+	Photo       string  // send as a photo with Text as caption
+	CaptionEdit int     // photo message id whose caption to edit
+	Delete      int     // message id to delete first
+	Album       []string // photo URLs to send as one album
+	Track       func(msgID int, photo bool) // remembers the sent message
 }
 
 type pendingCreator struct {
@@ -67,15 +75,20 @@ type Router struct {
 	SaveCfg func(Config) error
 	Log     *Logger
 
-	mu      sync.Mutex
-	pending map[string]pendingCreator
+	mu       sync.Mutex
+	pending  map[string]pendingCreator
+	sessions map[int64]*browseSession
 }
 
 var idRe = regexp.MustCompile(`^[0-9]+$`)
 
 // NewRouter builds a router with the given dependencies.
 func NewRouter(cfg Config, q *queue.Queue, e Engine) *Router {
-	return &Router{Cfg: cfg, Q: q, E: e, pending: map[string]pendingCreator{}}
+	return &Router{
+		Cfg: cfg, Q: q, E: e,
+		pending:  map[string]pendingCreator{},
+		sessions: map[int64]*browseSession{},
+	}
 }
 
 // ChatID returns the paired chat (0 until paired). Safe from other goroutines.
@@ -165,11 +178,8 @@ func (r *Router) command(ctx context.Context, chat int64, text string) []Reply {
 		if i := strings.Index(cmd, "@"); i >= 0 {
 			cmd = cmd[:i]
 		}
-		arg := ""
-		if len(fields) > 1 {
-			arg = fields[1]
-		}
-		if rr := r.runCommand(ctx, chat, cmd, arg); rr != nil {
+		rest := strings.Join(fields[1:], " ")
+		if rr := r.runCommand(ctx, chat, cmd, rest); rr != nil {
 			return rr
 		}
 		if strings.HasPrefix(text, "/") {
@@ -179,10 +189,14 @@ func (r *Router) command(ctx context.Context, chat int64, text string) []Reply {
 	return r.link(ctx, chat, text)
 }
 
-func (r *Router) runCommand(ctx context.Context, chat int64, cmd, arg string) []Reply {
+func (r *Router) runCommand(ctx context.Context, chat int64, cmd, rest string) []Reply {
 	switch cmd {
 	case "start", "ayuda", "help":
 		return r.reply(chat, helpText)
+	case "ver", "browse":
+		return r.view(ctx, chat, rest)
+	case "buscar", "search":
+		return r.search(ctx, chat, rest)
 	case "estado", "status":
 		if r.Status == nil {
 			return r.reply(chat, "Sin información de estado.")
@@ -198,21 +212,21 @@ func (r *Router) runCommand(ctx context.Context, chat int64, cmd, arg string) []
 		_ = r.Q.Pause(false)
 		return r.reply(chat, "▶ Reanudado.")
 	case "cancelar", "cancel":
-		if arg == "" {
+		if rest == "" {
 			return r.reply(chat, "Uso: /cancelar <id>  (el id sale en /cola)")
 		}
-		ok, _ := r.Q.Cancel(arg)
+		ok, _ := r.Q.Cancel(rest)
 		if !ok {
 			return r.reply(chat, "No puedo cancelar ese id: no existe o ya está en curso.")
 		}
-		return r.reply(chat, "🗑 "+arg+" fuera de la cola. No se borró ningún archivo.")
+		return r.reply(chat, "🗑 "+rest+" fuera de la cola. No se borró ningún archivo.")
 	case "detalle", "detail":
 		if r.Detail == nil || r.Detail() == "" {
 			return r.reply(chat, "Todavía no hay un lote terminado.")
 		}
 		return r.reply(chat, r.Detail())
 	case "silenciar", "mute":
-		d := parseDuration(arg)
+		d := parseDuration(rest)
 		if d <= 0 {
 			return r.reply(chat, "Uso: /silenciar 30m | 1h | 2h")
 		}
@@ -275,10 +289,10 @@ func (r *Router) link(ctx context.Context, chat int64, text string) []Reply {
 		return []Reply{{
 			ChatID: chat,
 			Text:   label,
-			Keyboard: &Keyboard{Rows: [][]Button{{
-				{Text: "Sí, encolar", Data: "cc:" + code},
-				{Text: "Cancelar", Data: "cn:" + code},
-			}}},
+			Keyboard: &Keyboard{Rows: [][]Button{
+				{{Text: "⬇️ Descargar todo", Data: "cc:" + code}},
+				{{Text: "🖼 Ver posts", Data: "vc:" + code}, {Text: "Cancelar", Data: "cn:" + code}},
+			}},
 		}}
 	}
 	return r.reply(chat, "No reconozco eso. Envíame un enlace de pawchive.pw (post o creador) o /ayuda.")
@@ -289,36 +303,44 @@ func (r *Router) handleCallback(ctx context.Context, cb *CallbackQuery) []Reply 
 		return nil
 	}
 	parts := strings.SplitN(cb.Data, ":", 2)
-	if len(parts) != 2 {
-		return nil
-	}
-	r.mu.Lock()
-	pc, ok := r.pending[parts[1]]
-	if ok {
-		delete(r.pending, parts[1])
-	}
-	r.mu.Unlock()
-	if !ok {
-		return []Reply{{ChatID: r.Cfg.ChatID, Answer: "Ese botón ya no vale; vuelve a enviar el enlace.", CallbackID: cb.ID}}
-	}
-	switch parts[0] {
-	case "cn":
-		return []Reply{{ChatID: r.Cfg.ChatID, Text: "Ok, no encolo nada.", Answer: "Cancelado", CallbackID: cb.ID}}
-	case "cc":
-		_, err := r.Q.Add([]queue.Job{{
-			Kind: queue.KindCreator, Service: pc.Service, User: pc.User, Creator: pc.Creator,
-		}})
-		if err != nil {
-			return []Reply{{ChatID: r.Cfg.ChatID, Text: "No pude encolar: " + err.Error(), Answer: "Error", CallbackID: cb.ID}}
+	if len(parts) == 2 {
+		switch parts[0] {
+		case "cc", "cn", "vc":
+			r.mu.Lock()
+			pc, ok := r.pending[parts[1]]
+			if ok {
+				delete(r.pending, parts[1])
+			}
+			r.mu.Unlock()
+			if !ok {
+				return []Reply{{ChatID: r.Cfg.ChatID, Answer: "Ese botón ya no vale; vuelve a enviar el enlace.", CallbackID: cb.ID}}
+			}
+			switch parts[0] {
+			case "cn":
+				return []Reply{{ChatID: r.Cfg.ChatID, Text: "Ok, no encolo nada.", Answer: "Cancelado", CallbackID: cb.ID}}
+			case "vc":
+				out := r.startCreator(ctx, r.Cfg.ChatID, pc.Service, pc.User)
+				for i := range out {
+					out[i].CallbackID = cb.ID
+				}
+				return out
+			default:
+				_, err := r.Q.Add([]queue.Job{{
+					Kind: queue.KindCreator, Service: pc.Service, User: pc.User, Creator: pc.Creator,
+				}})
+				if err != nil {
+					return []Reply{{ChatID: r.Cfg.ChatID, Text: "No pude encolar: " + err.Error(), Answer: "Error", CallbackID: cb.ID}}
+				}
+				return []Reply{{
+					ChatID:     r.Cfg.ChatID,
+					Text:       fmt.Sprintf("📥 Encolado %s. Busco la lista de posts y empiezo.", pc.Creator),
+					Answer:     "Encolado",
+					CallbackID: cb.ID,
+				}}
+			}
 		}
-		return []Reply{{
-			ChatID:     r.Cfg.ChatID,
-			Text:       fmt.Sprintf("📥 Encolado %s. Busco la lista de posts y empiezo.", pc.Creator),
-			Answer:     "Encolado",
-			CallbackID: cb.ID,
-		}}
 	}
-	return nil
+	return r.browseCallback(ctx, cb)
 }
 
 func (r *Router) queueText() string {

@@ -9,7 +9,11 @@ const helpText = `🐾 Pawchive Bot
 
 Envíame:
 • Un enlace de post → se encola al momento
-• Un enlace de creador → te pido confirmación antes de encolar todo
+• Un enlace de creador → eliges descargar todo o ver sus posts
+
+Navegar
+/ver <enlace> — lista de posts con previews y páginas
+/buscar <texto> — busca (dentro del creador abierto, o en todo el sitio)
 
 Comandos
 /estado — qué se descarga ahora

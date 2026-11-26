@@ -67,6 +67,7 @@ type Job struct {
 	Creator    string    `json:"creator"`
 	PostID     string    `json:"post_id"`
 	Title      string    `json:"title"`
+	Paths      []string  `json:"paths,omitempty"` // nil = every file of the post
 	Status     Status    `json:"status"`
 	Attempts   int       `json:"attempts"`
 	Error      string    `json:"error,omitempty"`

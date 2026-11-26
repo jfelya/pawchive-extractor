@@ -44,8 +44,10 @@ Encola descargas desde el móvil con el mismo motor, índice y carpeta que la ap
 .\PawchiveBot.exe            # déjalo abierto; long polling, sin puertos
 ```
 
-Envía un enlace de post (se encola al momento) o de creador (pide confirmación),
-y usa `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
+Envía un enlace de post (se encola al momento) o de creador (descargar todo o
+ver posts). `/ver <enlace>` navega con previews y casillas para elegir archivos;
+`/buscar <texto>` busca dentro del creador. Además: `/estado`, `/cola`,
+`/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
 El PC debe estar encendido: las descargas corren aquí. Guía completa:
 [docs/TELEGRAM-BOT.md](docs/TELEGRAM-BOT.md).
 

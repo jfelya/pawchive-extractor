@@ -1,0 +1,123 @@
+package bot
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"pawchive-extractor/internal/pawchive"
+	"pawchive-extractor/internal/queue"
+	"pawchive-extractor/internal/resolve"
+)
+
+func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
+	t.Helper()
+	q, err := queue.Open(filepath.Join(t.TempDir(), "queue.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posts []pawchive.PostSummary
+	for i := 1; i <= 6; i++ {
+		posts = append(posts, pawchive.PostSummary{
+			ID: string(rune('0' + i)), Service: "patreon", User: "123",
+			Title: "Post " + string(rune('0'+i)),
+		})
+	}
+	eng := &fakeEngine{
+		name:  "Tester",
+		posts: posts,
+		post: &pawchive.Post{
+			ID: "1", Service: "patreon", User: "123", Title: "Post 1", Published: "2026-01-02",
+			File:        pawchive.File{Name: "a.jpg", Path: "/data/aaa.jpg"},
+			Attachments: []pawchive.File{{Name: "b.png", Path: "/data/bbb.png"}},
+		},
+	}
+	r := NewRouter(Config{ChatID: 1, UserID: 1, MaxQueue: 10}, q, eng)
+	r.SaveCfg = func(Config) error { return nil }
+	return r, q, eng
+}
+
+func callback(data string) Update {
+	return Update{Callback: &CallbackQuery{ID: "cb", From: User{ID: 1}, Data: data}}
+}
+
+func TestBrowseCreatorPaginatesOpensAndSelects(t *testing.T) {
+	r, q, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/ver https://pawchive.pw/patreon/user/123"))
+	if len(rr) != 1 || rr[0].Keyboard == nil {
+		t.Fatalf("browse did not start: %+v", rr)
+	}
+	if !strings.Contains(rr[0].Text, "página 1/2") {
+		t.Fatalf("unexpected page text:\n%s", rr[0].Text)
+	}
+	rr[0].Track(10, false)
+
+	page := r.Handle(context.Background(), callback("p:1"))
+	if len(page) != 1 || page[0].Edit != 10 || !strings.Contains(page[0].Text, "página 2/2") {
+		t.Fatalf("pagination failed: %+v", page)
+	}
+
+	r.Handle(context.Background(), callback("p:0"))
+	opened := r.Handle(context.Background(), callback("o:0"))
+	if len(opened) != 1 || opened[0].Photo == "" {
+		t.Fatalf("post did not open with a preview: %+v", opened)
+	}
+	if opened[0].Photo != resolve.ThumbnailBase+"/data/aaa.jpg" {
+		t.Fatalf("wrong preview URL: %s", opened[0].Photo)
+	}
+	if !strings.Contains(opened[0].Text, "2 archivos") {
+		t.Fatalf("caption missing file count:\n%s", opened[0].Text)
+	}
+	opened[0].Track(11, true)
+
+	toggled := r.Handle(context.Background(), callback("t:0"))
+	if len(toggled) != 1 || toggled[0].CaptionEdit != 11 {
+		t.Fatalf("toggle did not edit the caption: %+v", toggled)
+	}
+	if !strings.Contains(toggled[0].Text, "☑ 01") {
+		t.Fatalf("checkbox did not change:\n%s", toggled[0].Text)
+	}
+
+	dl := r.Handle(context.Background(), callback("d:sel"))
+	if len(dl) != 1 || !strings.Contains(dl[0].Answer, "Encolado (1") {
+		t.Fatalf("selected download failed: %+v", dl)
+	}
+	jobs := q.All()
+	if len(jobs) != 1 || len(jobs[0].Paths) != 1 || jobs[0].Paths[0] != "/data/aaa.jpg" {
+		t.Fatalf("job paths = %+v", jobs)
+	}
+
+	back := r.Handle(context.Background(), callback("b"))
+	if len(back) != 1 || back[0].Delete != 11 || back[0].Edit != 10 {
+		t.Fatalf("back failed: %+v", back)
+	}
+}
+
+func TestDownloadAllUsesNilPaths(t *testing.T) {
+	r, q, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/ver patreon/123"))
+	rr[0].Track(10, false)
+	r.Handle(context.Background(), callback("o:0"))
+	dl := r.Handle(context.Background(), callback("d:all"))
+	if len(dl) != 1 || !strings.Contains(dl[0].Answer, "Encolado (2") {
+		t.Fatalf("download all failed: %+v", dl)
+	}
+	jobs := q.All()
+	if len(jobs) != 1 || jobs[0].Paths != nil {
+		t.Fatalf("download all should leave Paths nil: %+v", jobs)
+	}
+}
+
+func TestSearchInsideCreatorUsesTheQuery(t *testing.T) {
+	r, _, eng := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/ver patreon/123"))
+	rr[0].Track(10, false)
+	out := r.Handle(context.Background(), msgUpdate(1, 1, "/buscar gato"))
+	if len(out) != 1 || !strings.Contains(out[0].Text, "“gato”") {
+		t.Fatalf("search reply = %+v", out)
+	}
+	if eng.query != "gato" {
+		t.Fatalf("creator query not passed to the API: %q", eng.query)
+	}
+}

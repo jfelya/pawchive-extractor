@@ -145,6 +145,48 @@ func (c *Client) EditMessage(ctx context.Context, chatID int64, msgID int, text 
 	return c.call(ctx, "editMessageText", payload, nil)
 }
 
+// SendPhoto sends one image by URL with a caption and optional keyboard.
+func (c *Client) SendPhoto(ctx context.Context, chatID int64, photo, caption string, kb *Keyboard) (int, error) {
+	payload := map[string]any{"chat_id": chatID, "photo": photo, "caption": caption}
+	if kb != nil {
+		payload["reply_markup"] = kb
+	}
+	var msg Message
+	if err := c.call(ctx, "sendPhoto", payload, &msg); err != nil {
+		return 0, err
+	}
+	return msg.ID, nil
+}
+
+// EditCaption replaces the caption and keyboard of a photo message.
+func (c *Client) EditCaption(ctx context.Context, chatID int64, msgID int, caption string, kb *Keyboard) error {
+	payload := map[string]any{"chat_id": chatID, "message_id": msgID, "caption": caption}
+	if kb != nil {
+		payload["reply_markup"] = kb
+	}
+	return c.call(ctx, "editMessageCaption", payload, nil)
+}
+
+// DeleteMessage removes a message the bot sent.
+func (c *Client) DeleteMessage(ctx context.Context, chatID int64, msgID int) error {
+	return c.call(ctx, "deleteMessage", map[string]any{"chat_id": chatID, "message_id": msgID}, nil)
+}
+
+// SendMediaGroup sends up to 10 photos as one album.
+func (c *Client) SendMediaGroup(ctx context.Context, chatID int64, photos []string) error {
+	if len(photos) == 0 {
+		return nil
+	}
+	if len(photos) > 10 {
+		photos = photos[:10]
+	}
+	media := make([]map[string]string, 0, len(photos))
+	for _, p := range photos {
+		media = append(media, map[string]string{"type": "photo", "media": p})
+	}
+	return c.call(ctx, "sendMediaGroup", map[string]any{"chat_id": chatID, "media": media}, nil)
+}
+
 // Send satisfies Notifier (no keyboard).
 func (c *Client) Send(ctx context.Context, chatID int64, text string) (int, error) {
 	return c.SendMessage(ctx, chatID, text, nil)

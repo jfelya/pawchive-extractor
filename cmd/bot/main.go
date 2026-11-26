@@ -245,16 +245,50 @@ func deliver(ctx context.Context, client *bot.Client, r bot.Reply, log *bot.Logg
 			log.Printf("answerCallback: %v", err)
 		}
 	}
-	if r.Text == "" {
+	if r.Delete > 0 {
+		if err := client.DeleteMessage(ctx, r.ChatID, r.Delete); err != nil {
+			log.Printf("delete: %v", err)
+		}
+	}
+	if len(r.Album) > 0 {
+		if err := client.SendMediaGroup(ctx, r.ChatID, r.Album); err != nil {
+			log.Printf("album: %v", err)
+			if _, serr := client.Send(ctx, r.ChatID, "No pude cargar los previews (el sitio puede estar bloqueándolos)."); serr != nil {
+				log.Printf("album notice: %v", serr)
+			}
+		}
 		return
+	}
+	if r.Photo != "" {
+		id, err := client.SendPhoto(ctx, r.ChatID, r.Photo, r.Text, r.Keyboard)
+		if err == nil {
+			if r.Track != nil {
+				r.Track(id, true)
+			}
+			return
+		}
+		log.Printf("sendPhoto: %v (falling back to text)", err)
+	}
+	if r.CaptionEdit > 0 {
+		if err := client.EditCaption(ctx, r.ChatID, r.CaptionEdit, r.Text, r.Keyboard); err == nil {
+			return
+		}
 	}
 	if r.Edit > 0 {
 		if err := client.EditMessage(ctx, r.ChatID, r.Edit, r.Text, r.Keyboard); err == nil {
 			return
 		}
 	}
-	if _, err := client.SendMessage(ctx, r.ChatID, r.Text, r.Keyboard); err != nil {
+	if r.Text == "" {
+		return
+	}
+	id, err := client.SendMessage(ctx, r.ChatID, r.Text, r.Keyboard)
+	if err != nil {
 		log.Printf("send: %v", err)
+		return
+	}
+	if r.Track != nil {
+		r.Track(id, false)
 	}
 }
 
@@ -300,7 +334,27 @@ func (dryEngine) CreatorName(context.Context, string, string) string {
 }
 func (dryEngine) CreatorTotal(context.Context, string, string) int { return 12 }
 func (dryEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
-	return nil, nil
+	return dryPosts(), nil
+}
+func (dryEngine) SearchPosts(context.Context, string, int) ([]pawchive.PostSummary, error) {
+	return dryPosts(), nil
+}
+func (dryEngine) GetPost(_ context.Context, service, user, id string) (*pawchive.Post, error) {
+	return &pawchive.Post{
+		ID: id, Service: service, User: user, Title: "Post de prueba", Published: "2026-01-02",
+		File:        pawchive.File{Name: "preview.jpg", Path: "/data/preview.jpg"},
+		Attachments: []pawchive.File{{Name: "segundo.png", Path: "/data/segundo.png"}},
+	}, nil
+}
+func dryPosts() []pawchive.PostSummary {
+	out := make([]pawchive.PostSummary, 0, 7)
+	for i := 1; i <= 7; i++ {
+		out = append(out, pawchive.PostSummary{
+			ID: fmt.Sprintf("%d", 1000+i), Service: "patreon", User: "1",
+			Title: fmt.Sprintf("Post de prueba %d", i),
+		})
+	}
+	return out
 }
 func (dryEngine) DownloadPost(context.Context, core.Request) ([]core.FileResult, error) {
 	return nil, nil
@@ -340,6 +394,8 @@ func superviseChild() int {
 }
 
 var commands = []bot.BotCommand{
+	{Command: "ver", Description: "Navegar posts con previews"},
+	{Command: "buscar", Description: "Buscar posts por texto"},
 	{Command: "estado", Description: "Qué se está descargando ahora"},
 	{Command: "cola", Description: "Trabajos pendientes"},
 	{Command: "pausa", Description: "Pausar después del post actual"},

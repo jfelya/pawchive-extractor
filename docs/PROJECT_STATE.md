@@ -142,6 +142,9 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   expanden en posts (máx. 2.000). Resumen al cerrar cada lote + `/detalle`.
 - Comandos: `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`,
   `/detalle`, `/silenciar`, `/ayuda`.
+- Navegador visual: `/ver <creador>` pagina 5 posts con botones, abre el post
+  con su preview, permite marcar archivos (`☐/☑`), descargar solo esos o todo,
+  y `/buscar` dentro del creador o en todo el sitio.
 - La cola se escribe antes de empezar cada job: matar el proceso no pierde
   trabajo; al arrancar, lo `running` vuelve a `queued` y los archivos ya
   registrados se omiten.

@@ -61,6 +61,8 @@ Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
 | Comando | Qué hace |
 |---|---|
 | `/ayuda` | Lista de comandos y qué enlaces acepta |
+| `/ver <enlace>` | Navegar un creador o abrir un post con preview |
+| `/buscar <texto>` | Buscar dentro del creador abierto, o en todo el sitio |
 | `/estado` | Post actual, archivo, %, cola, fallos y PC |
 | `/cola` | Hasta 10 trabajos pendientes con su id |
 | `/pausa` | Termina el post actual y no toma más |
@@ -68,6 +70,20 @@ Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
 | `/cancelar <id>` | Quita un trabajo **en cola**; no borra archivos |
 | `/detalle` | Desglose por post del último lote |
 | `/silenciar 30m\|1h\|2h` | Silencia progreso y resúmenes |
+
+## Navegar desde el bot
+
+- `/ver <creador>` muestra 5 posts por página con `◀ ▶`; cada botón abre el post.
+- Al abrir un post se envía su **preview** (800 px) con la lista de archivos.
+- Cada archivo es una casilla `☐/☑`; `⬇️ Seleccionados (N)` encola solo esos.
+- `⬇️ Todo` encola el post completo y `🖼 Previews` manda un álbum con hasta 8
+  previews.
+- `◀ Volver` cierra el post y deja la lista donde estaba.
+- `/buscar <texto>` busca dentro del creador abierto; sin creador abierto busca
+  en todo el sitio.
+
+No hay visor con zoom como en la app: Telegram muestra las imágenes como fotos
+o álbum, y el resto es texto y botones.
 
 ## Índice compartido con la app
 
