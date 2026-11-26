@@ -40,8 +40,8 @@ Abre el `.exe` y pega una URL de creador o de post en la barra superior:
 Encola descargas desde el móvil con el mismo motor, índice y carpeta que la app.
 
 ```powershell
-.\PawchiveBot.exe -setup       # pide el token de @BotFather y da un código
-.\PawchiveBot.exe -background  # sin ventana de consola; vuelve al instante
+.\PawchiveBot.exe -setup   # pide el token de @BotFather y da un código
+.\PawchiveBot.exe -tray    # bandeja: abrir app, carpeta, logs y estado
 ```
 
 Envía un enlace de post (se encola al momento) o de creador (descargar todo o

@@ -59,12 +59,21 @@ Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
 Sin ventana de consola:
 
 ```powershell
-.\PawchiveBot.exe -background   # se lanza oculto y vuelve al instante
+.\PawchiveBot.exe -tray        # icono en la bandeja con menú
+.\PawchiveBot.exe -background  # silencioso, sin icono
 ```
 
-Para pararlo, cierra `PawchiveBot.exe` desde el Administrador de tareas o usa
-`taskkill /IM PawchiveBot.exe`. El modo `-background` no afecta a `-setup` ni a
-`-dry-run`, que siguen usando la consola.
+El menú de la bandeja abre la app principal, la carpeta de descargas y los logs,
+muestra la cola y permite salir. Para pararlo desde fuera: Administrador de
+tareas → `PawchiveBot`, o `taskkill /IM PawchiveBot.exe`.
+
+Al iniciar sesión: un acceso directo en `shell:startup` con `-tray` es
+suficiente. Si molesta el parpadeo de consola, una tarea programada "al iniciar
+sesión" apuntando al mismo `.exe`. No hay nada aparte que mantener: el día que
+la app crezca, se reconstruye el mismo binario.
+
+El modo `-tray`/`-background` no afecta a `-setup` ni a `-dry-run`, que siguen
+usando la consola.
 
 ## Comandos
 

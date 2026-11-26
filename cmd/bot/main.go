@@ -31,6 +31,7 @@ func main() {
 		dryRun     = flag.String("dry-run", "", "print the router's reply to a message without network or downloads")
 		supervise  = flag.Bool("supervise", false, "restart the bot if it dies (max 3 times in 10 minutes)")
 		background = flag.Bool("background", false, "run detached with no console window")
+		tray       = flag.Bool("tray", false, "run in the notification area with a menu (no console)")
 		showVer    = flag.Bool("version", false, "print the version")
 	)
 	flag.Parse()
@@ -69,7 +70,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *background && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
+	if *tray && *supervise {
+		fmt.Println("Usa -tray o -supervise, no ambos.")
+		return
+	}
+	if (*background || *tray) && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
 		if instanceExists() {
 			fmt.Println("PawchiveBot ya está en ejecución.")
 			return
@@ -91,7 +96,23 @@ func main() {
 		os.Exit(superviseChild())
 	}
 
-	if err := run(base, cfgPath, cfg); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	st := &appState{}
+	if *tray {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := run(ctx, base, cfgPath, cfg, st); err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+			}
+		}()
+		runTray(ctx, stop, base, cfg, st)
+		<-done
+		return
+	}
+	if err := run(ctx, base, cfgPath, cfg, st); err != nil {
 		fatal(err)
 	}
 }
@@ -147,7 +168,7 @@ func runSetup(base, cfgPath, token string, chat int64) error {
 	return nil
 }
 
-func run(base, cfgPath string, cfg bot.Config) error {
+func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState) error {
 	log, err := bot.NewLogger(base)
 	if err != nil {
 		return err
@@ -174,8 +195,6 @@ func run(base, cfgPath string, cfg bot.Config) error {
 	}
 
 	client := bot.NewClient(cfg.Token)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	router := bot.NewRouter(cfg, q, eng)
 	router.Log = log
@@ -186,6 +205,9 @@ func run(base, cfgPath string, cfg bot.Config) error {
 	router.Detail = worker.Detail
 	router.Mute = worker.Mute
 	eng.SetEventSink(worker.OnEvent)
+	if st != nil {
+		st.set(worker, q)
+	}
 
 	me, err := client.GetMe(ctx)
 	if err != nil {
