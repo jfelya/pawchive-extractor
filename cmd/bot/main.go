@@ -197,6 +197,7 @@ func run(base, cfgPath string, cfg bot.Config) error {
 
 func poll(ctx context.Context, client *bot.Client, router *bot.Router, state *bot.State, statePath string, log *bot.Logger, pollSeconds int) error {
 	wait := time.Second
+	connected := false
 	for ctx.Err() == nil {
 		updates, err := client.GetUpdates(ctx, state.Offset, time.Duration(pollSeconds)*time.Second)
 		if err != nil {
@@ -213,6 +214,10 @@ func poll(ctx context.Context, client *bot.Client, router *bot.Router, state *bo
 			continue
 		}
 		wait = time.Second
+		if !connected {
+			connected = true
+			log.Printf("polling: connected (offset %d)", state.Offset)
+		}
 		state.LastPollAt = time.Now().UTC()
 		state.LastError = ""
 		changed := false
