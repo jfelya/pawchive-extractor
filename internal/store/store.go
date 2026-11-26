@@ -7,6 +7,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,9 @@ type Store struct {
 	path string
 	doc  document
 }
+
+// ErrBusy means another process held the index lock for too long.
+var ErrBusy = errors.New("store: index is busy (another writer did not finish)")
 
 // Open loads an index, creating an empty one when the file does not exist.
 func Open(path string) (*Store, error) {
@@ -136,19 +140,18 @@ func (s *Store) ByHash(sha string) (Record, bool) {
 
 // Put stores a record and persists the index.
 func (s *Store) Put(r Record) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r.Key == "" {
-		r.Key = Key(r.Service, r.OrigPath)
-	}
-	if r.DownloadedAt.IsZero() {
-		r.DownloadedAt = time.Now().UTC()
-	}
-	s.doc.Files[r.Key] = r
-	if r.SHA256 != "" {
-		s.doc.Hashes[r.SHA256] = r.Key
-	}
-	return s.saveLocked()
+	return s.mutate(func(doc *document) {
+		if r.Key == "" {
+			r.Key = Key(r.Service, r.OrigPath)
+		}
+		if r.DownloadedAt.IsZero() {
+			r.DownloadedAt = time.Now().UTC()
+		}
+		doc.Files[r.Key] = r
+		if r.SHA256 != "" {
+			doc.Hashes[r.SHA256] = r.Key
+		}
+	})
 }
 
 // PutBatch stores several records and persists once.
@@ -156,71 +159,118 @@ func (s *Store) PutBatch(rs []Record) error {
 	if len(rs) == 0 {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range rs {
-		if r.Key == "" {
-			r.Key = Key(r.Service, r.OrigPath)
+	return s.mutate(func(doc *document) {
+		for _, r := range rs {
+			if r.Key == "" {
+				r.Key = Key(r.Service, r.OrigPath)
+			}
+			if r.DownloadedAt.IsZero() {
+				r.DownloadedAt = time.Now().UTC()
+			}
+			doc.Files[r.Key] = r
+			if r.SHA256 != "" {
+				doc.Hashes[r.SHA256] = r.Key
+			}
 		}
-		if r.DownloadedAt.IsZero() {
-			r.DownloadedAt = time.Now().UTC()
-		}
-		s.doc.Files[r.Key] = r
-		if r.SHA256 != "" {
-			s.doc.Hashes[r.SHA256] = r.Key
-		}
-	}
-	return s.saveLocked()
+	})
 }
 
 // UpdateDest changes the recorded location of a file.
 func (s *Store) UpdateDest(key, dest string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.doc.Files[key]
-	if !ok {
-		return nil
-	}
-	r.Dest = dest
-	s.doc.Files[key] = r
-	return s.saveLocked()
+	return s.mutate(func(doc *document) {
+		r, ok := doc.Files[key]
+		if !ok {
+			return
+		}
+		r.Dest = dest
+		doc.Files[key] = r
+	})
 }
 
 // DeleteByUser removes every record of one creator and returns how many were
 // removed.
 func (s *Store) DeleteByUser(service, user string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
-	for k, r := range s.doc.Files {
-		if r.Service == service && r.User == user {
-			delete(s.doc.Files, k)
-			n++
+	_ = s.mutate(func(doc *document) {
+		for k, r := range doc.Files {
+			if r.Service == service && r.User == user {
+				delete(doc.Files, k)
+				n++
+			}
 		}
-	}
-	if n > 0 {
-		s.rebuildHashesLocked()
-		_ = s.saveLocked()
-	}
+		if n > 0 {
+			rebuildHashes(doc)
+		}
+	})
 	return n
 }
 
 // Clear removes every record.
 func (s *Store) Clear() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.doc.Files = map[string]Record{}
-	s.doc.Hashes = map[string]string{}
-	return s.saveLocked()
+	return s.mutate(func(doc *document) {
+		doc.Files = map[string]Record{}
+		doc.Hashes = map[string]string{}
+	})
 }
 
-func (s *Store) rebuildHashesLocked() {
-	s.doc.Hashes = map[string]string{}
-	for k, r := range s.doc.Files {
+func rebuildHashes(doc *document) {
+	doc.Hashes = map[string]string{}
+	for k, r := range doc.Files {
 		if r.SHA256 != "" {
-			s.doc.Hashes[r.SHA256] = k
+			doc.Hashes[r.SHA256] = k
 		}
 	}
+}
+
+func (s *Store) rebuildHashesLocked() { rebuildHashes(&s.doc) }
+
+// Reload re-reads the index file, picking up records written by another
+// process. Reads stay in memory between calls.
+func (s *Store) Reload() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reloadLocked()
+}
+
+func (s *Store) reloadLocked() error {
+	b, err := os.ReadFile(s.path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if len(b) == 0 {
+		return nil
+	}
+	var d document
+	if err := json.Unmarshal(b, &d); err != nil {
+		return err
+	}
+	if d.Files == nil {
+		d.Files = map[string]Record{}
+	}
+	if d.Hashes == nil {
+		d.Hashes = map[string]string{}
+	}
+	s.doc = d
+	return nil
+}
+
+// mutate serializes writers across processes: it takes the index lock, reads
+// the current file, applies the change and writes atomically. Without the
+// re-read, a second process would overwrite records the first one just added.
+func (s *Store) mutate(fn func(doc *document)) error {
+	unlock, err := acquire(s.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.reloadLocked() // keep memory when the file is unreadable
+	fn(&s.doc)
+	return s.saveLocked()
 }
 
 // Count returns how many files are indexed.

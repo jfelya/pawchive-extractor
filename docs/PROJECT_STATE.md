@@ -1,6 +1,6 @@
 # Estado del proyecto — Pawchive Extractor
 
-Última actualización: 2026-11-25
+Última actualización: 2026-11-26
 
 Documento de contexto autoritativo. Para detalles de diseño, ver
 `docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md`; para la paleta,
@@ -30,8 +30,11 @@ resolución disponible, organizando por creador/post y convirtiendo a WebP.
 ## Arquitectura
 
 ```
-main.go / app.go        arranque Wails y métodos expuestos a la UI
+main.go / app.go        arranque Wails y adaptador fino sobre core
 frontend/               index.html, style.css, app.js (sin build step)
+internal/core/          motor sin interfaz: config, índice, descargas, parseo
+internal/queue/         cola persistente (posts y lotes de creador)
+internal/bot/           cliente Telegram, router y worker de la cola
 internal/pawchive/      cliente API, modelos, rate limiter con reintentos
 internal/resolve/       candidatos por archivo (HD → firmada → preview)
 internal/download/      descarga atómica, UA propio, validación por bytes
@@ -40,11 +43,13 @@ internal/naming/        nombres Windows y romanización kana
 internal/store/         índice JSON por post, migración de claves
 internal/winproc/       procesos hijos sin ventana de consola
 cmd/probe/              diagnóstico de un post por consola
+cmd/bot/                PawchiveBot.exe (Telegram)
 docs/                   diseño, paleta, estado
 ```
 
-Flujo: UI → `app.go` → índice (¿ya descargado?) → API → resolver → descarga →
-imageproc → disco → índice.
+Flujo: UI o Telegram → `internal/core` → índice (¿ya descargado?) → API →
+resolver → descarga → imageproc → disco → índice. La UI recibe el progreso por
+eventos Wails; el bot, por un callback que edita un mensaje.
 
 ## Red
 
@@ -90,6 +95,10 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
 - **Gestión del índice**: en Ajustes se lista por artista (registros, tamaño,
   cuántos sin archivo) con opción de borrar un artista o todo el índice. Al
   descargar algo ya registrado, la app pregunta si quieres bajarlo de nuevo.
+- **App y bot a la vez**: cada escritura toma un mutex con nombre de Windows y
+  relee el archivo antes de guardar; antes de cada post el motor relee el
+  índice. Así ninguno pierde los registros del otro ni vuelve a bajar lo mismo.
+  El rate limit es por proceso (2 req/s como máximo con ambos abiertos).
 - `VerifyIndex` al arrancar reubica archivos movidos por nombre.
 - Migración automática de claves antiguas `servicio|ruta` al cargar.
 - Antes de reorganizar archivos: copiar a `.bak`, actualizar `dest`/`sha`/`bytes`
@@ -121,12 +130,31 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   embebido con hash fijado.
 - Enlaces externos se abren en el navegador del sistema.
 
+## Bot de Telegram
+
+`PawchiveBot.exe` (`cmd/bot`) es un segundo frontend sobre `internal/core`.
+
+- Long polling (`getUpdates`), sin puertos ni webhooks. Cola persistente en
+  `%APPDATA%\PawchiveExtractor\queue.json`, un worker.
+- Token cifrado con DPAPI en `bot.json`; allowlist de chat/usuario; sin shell,
+  sin rutas y sin borrados.
+- Enlaces de post se encolan al momento; los de creador piden confirmación y se
+  expanden en posts (máx. 2.000). Resumen al cerrar cada lote + `/detalle`.
+- Comandos: `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`,
+  `/detalle`, `/silenciar`, `/ayuda`.
+- La cola se escribe antes de empezar cada job: matar el proceso no pierde
+  trabajo; al arrancar, lo `running` vuelve a `queued` y los archivos ya
+  registrados se omiten.
+- Un fallo de post no detiene el lote: se reintenta una vez y se anota.
+- Guía: `docs/TELEGRAM-BOT.md`.
+
 ## Limitaciones conocidas
 
 - La API no expone el total de resultados de una búsqueda; el paginador muestra
   "Página X" en modo búsqueda.
 - El progreso es por archivo, no agregado por post.
 - El historial de descargas no persiste entre sesiones (solo el índice).
+- El bot necesita el PC encendido y despierto; no hay VPS ni webhooks.
 - `waifu2x` y kemono quedaron documentados como módulos futuros, no integrados.
 
 ## Trabajo de organización de archivos (fuera de la app)
@@ -160,6 +188,7 @@ Guía reutilizable: `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE
 |---|---|
 | `README.md` | Uso, características y estado resumido |
 | `docs/PROJECT_STATE.md` | Este documento: contexto y estado autoritativo |
+| `docs/TELEGRAM-BOT.md` | Bot de Telegram: instalación, comandos, cola y seguridad |
 | `docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md` | Diseño original + actualizaciones |
 | `docs/design/color-system.md` | Paleta reutilizable |
 | `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE.md` | Organización de archivos descargados |
@@ -167,6 +196,8 @@ Guía reutilizable: `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE
 ## Pruebas
 
 `go test ./...` cubre cliente API, resolver, descarga (UA, fallback, magic
-bytes), naming/romanización, store (claves por post, migración), imageproc
-(encoder embebido, resize, upscale, tope de tamaño) y la app (ParseInput,
-parseo de creadores, isDownloaded, guardado de tamaño WebP).
+bytes), naming/romanización, store (claves por post, migración, dos escritores
+concurrentes), imageproc (encoder embebido, resize, upscale, tope de tamaño),
+core (ParseInput, parseo de creadores, encodeBest, descarga completa con fetcher
+falso) y bot (cliente Telegram, router de comandos, allowlist, confirmación de
+creador, pausa/cancelación).

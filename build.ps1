@@ -8,3 +8,7 @@ $root = Join-Path $PSScriptRoot "PawchiveExtractor.exe"
 if (-not (Test-Path $built)) { throw "Build output not found: $built" }
 Copy-Item $built $root -Force
 Write-Host "OK -> $root"
+
+go build -trimpath -ldflags "-s -w" -o (Join-Path $PSScriptRoot "PawchiveBot.exe") ./cmd/bot
+if (-not (Test-Path (Join-Path $PSScriptRoot "PawchiveBot.exe"))) { throw "Bot build failed" }
+Write-Host "OK -> PawchiveBot.exe"

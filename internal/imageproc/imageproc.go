@@ -144,7 +144,7 @@ func ensureEmbedded() string {
 			extracted = p
 			return
 		}
-		tmp := p + ".tmp"
+		tmp := fmt.Sprintf("%s.%d.tmp", p, os.Getpid())
 		if err := os.WriteFile(tmp, embeddedEncoder, 0o755); err != nil {
 			return
 		}

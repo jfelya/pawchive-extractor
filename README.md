@@ -21,7 +21,8 @@ obtiene por HTTP + JSON, sin ejecutar su JavaScript.
 ```
 
 El script compila y deja `PawchiveExtractor.exe` en la **raíz del proyecto**
-(también en `build\bin`). Es portable: un solo archivo, sin instalador.
+(también en `build\bin`) y `PawchiveBot.exe` en la raíz. Son portables: un
+archivo cada uno, sin instalador.
 `cwebp.exe` va embebido con SHA-256 fijado y se extrae a la caché del usuario
 en el primer uso.
 
@@ -33,6 +34,20 @@ Abre el `.exe` y pega una URL de creador o de post en la barra superior:
 - `https://pawchive.pw/fanbox/user/59261102`
 - `https://pawchive.pw/patreon/user/5043939/post/144325006`
 - `patreon/79018763`
+
+## Bot de Telegram (opcional)
+
+Encola descargas desde el móvil con el mismo motor, índice y carpeta que la app.
+
+```powershell
+.\PawchiveBot.exe -setup     # pide el token de @BotFather y da un código
+.\PawchiveBot.exe            # déjalo abierto; long polling, sin puertos
+```
+
+Envía un enlace de post (se encola al momento) o de creador (pide confirmación),
+y usa `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
+El PC debe estar encendido: las descargas corren aquí. Guía completa:
+[docs/TELEGRAM-BOT.md](docs/TELEGRAM-BOT.md).
 
 ## Qué hace hoy
 
@@ -106,7 +121,8 @@ un fragmento del texto para que se vea por qué coincide.
 Comportamiento:
 
 - Un archivo cuenta como descargado solo si el registro existe **y** el archivo
-  sigue en disco. Si borras la carpeta, se vuelve a descargar.
+  sigue en disco (salvo con "Recordar descargas sin el archivo", explicado
+  abajo). Si borras la carpeta, se vuelve a descargar.
 - Al arrancar se revisa el índice y se intenta reubicar archivos movidos por
   nombre.
 - Antes de reorganizar archivos a mano, copia el índice (`.bak`) y actualiza
@@ -138,6 +154,7 @@ Comportamiento:
 ## Documentación
 
 - [Estado del proyecto](docs/PROJECT_STATE.md) — arquitectura, índice y decisiones.
+- [Bot de Telegram](docs/TELEGRAM-BOT.md) — instalación, comandos y cola.
 - [Diseño original](docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md) y actualizaciones.
 - [Sistema de color](docs/design/color-system.md) — paleta reutilizable.
 - [Organización de archivos](docs/archive-organization.md) — guía para ordenar colecciones descargadas.
@@ -148,14 +165,18 @@ Comportamiento:
 ```
 main.go / app.go      arranque Wails y API expuesta a la interfaz
 frontend/             HTML + CSS + JS sin framework
+internal/core/        motor sin interfaz: config, índice, descargas
+internal/queue/       cola persistente del bot
+internal/bot/         Telegram, router de comandos y worker
 internal/pawchive/    cliente HTTP, modelos, rate limiter
 internal/resolve/     orden de candidatos por archivo
 internal/download/    descarga atómica, validación por bytes
 internal/imageproc/   Lanczos + cwebp
 internal/naming/      nombres seguros y romanización de kana
-internal/store/       índice JSON
+internal/store/       índice JSON con escritura entre procesos
 cmd/probe/            diagnóstico de un post por consola
-docs/                 diseño y sistema de color
+cmd/bot/              PawchiveBot.exe (Telegram)
+docs/                 diseño, estado y guía del bot
 ```
 
 ## Estado

@@ -1,0 +1,7 @@
+{
+  "chatId": 0,
+  "pairingCode": "",
+  "pollTimeoutSeconds": 25,
+  "progressSeconds": 5,
+  "maxQueue": 2000
+}

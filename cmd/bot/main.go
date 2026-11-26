@@ -1,0 +1,360 @@
+// Command bot is the Telegram frontend for Pawchive Extractor. It runs on the
+// same PC as the desktop app and shares its engine, index and download folder.
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"pawchive-extractor/internal/bot"
+	"pawchive-extractor/internal/core"
+	"pawchive-extractor/internal/pawchive"
+	"pawchive-extractor/internal/queue"
+)
+
+const version = "0.1.0"
+
+func main() {
+	var (
+		dir       = flag.String("dir", "", "data directory (default: %APPDATA%\\PawchiveExtractor)")
+		setup     = flag.Bool("setup", false, "store the token and print the pairing code")
+		token     = flag.String("token", "", "bot token (setup only; prefer the prompt or PAWCHIVE_BOT_TOKEN)")
+		chat      = flag.Int64("chat", 0, "chat id to authorize (setup only)")
+		dryRun    = flag.String("dry-run", "", "print the router's reply to a message without network or downloads")
+		supervise = flag.Bool("supervise", false, "restart the bot if it dies (max 3 times in 10 minutes)")
+		showVer   = flag.Bool("version", false, "print the version")
+	)
+	flag.Parse()
+
+	if *showVer {
+		fmt.Println("PawchiveBot", version)
+		return
+	}
+
+	base := *dir
+	if base == "" {
+		base = core.DefaultDir()
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		fatal(err)
+	}
+	cfgPath := filepath.Join(base, "bot.json")
+
+	if *setup {
+		if err := runSetup(base, cfgPath, *token, *chat); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if *dryRun != "" {
+		runDry(base, *dryRun)
+		return
+	}
+
+	cfg, err := bot.LoadConfig(cfgPath)
+	if err != nil {
+		fatal(err)
+	}
+	if cfg.Token == "" {
+		fmt.Println("No hay token. Ejecuta:  PawchiveBot.exe -setup")
+		os.Exit(1)
+	}
+
+	release, ok := singleInstance()
+	if !ok {
+		fmt.Println("PawchiveBot ya está en ejecución.")
+		os.Exit(1)
+	}
+	defer release()
+
+	if *supervise && os.Getenv("PAWCHIVE_BOT_CHILD") == "" {
+		os.Exit(superviseChild())
+	}
+
+	if err := run(base, cfgPath, cfg); err != nil {
+		fatal(err)
+	}
+}
+
+func runSetup(base, cfgPath, token string, chat int64) error {
+	cfg, err := bot.LoadConfig(cfgPath)
+	if err != nil {
+		return err
+	}
+	if token == "" {
+		token = os.Getenv("PAWCHIVE_BOT_TOKEN")
+	}
+	if token == "" {
+		fmt.Print("Token del bot (@BotFather): ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		token = strings.TrimSpace(line)
+	}
+	if token == "" {
+		return fmt.Errorf("falta el token")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := bot.NewClient(token)
+	me, err := client.GetMe(ctx)
+	if err != nil {
+		return fmt.Errorf("el token no funciona: %w", err)
+	}
+
+	cfg.Token = token
+	if chat > 0 {
+		cfg.ChatID = chat
+		cfg.UserID = chat
+		cfg.PairingCode = ""
+	}
+	if cfg.ChatID == 0 && cfg.PairingCode == "" {
+		cfg.PairingCode = bot.NewPairingCode()
+	}
+	if err := cfg.Save(cfgPath); err != nil {
+		return err
+	}
+
+	fmt.Printf("\nToken guardado (cifrado con DPAPI) para @%s.\n", me.Username)
+	fmt.Println("Datos:", base)
+	if cfg.ChatID != 0 {
+		fmt.Printf("Chat autorizado: %d\n", cfg.ChatID)
+		fmt.Println("\nListo. Ejecuta PawchiveBot.exe")
+		return nil
+	}
+	fmt.Printf("\nCódigo de emparejamiento: %s\n", cfg.PairingCode)
+	fmt.Printf("En Telegram, abre @%s y envía:  /start %s\n", me.Username, cfg.PairingCode)
+	fmt.Println("Después deja PawchiveBot.exe ejecutándose.")
+	return nil
+}
+
+func run(base, cfgPath string, cfg bot.Config) error {
+	log, err := bot.NewLogger(base)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	log.SetSecret(cfg.Token)
+
+	eng, err := core.Open(base)
+	if err != nil {
+		return err
+	}
+	q, err := queue.Open(filepath.Join(base, "queue.json"))
+	if err != nil {
+		return err
+	}
+	if n := q.ResetRunning(); n > 0 {
+		log.Printf("recovered %d interrupted job(s)", n)
+	}
+	statePath := filepath.Join(base, "bot-state.json")
+	state, err := bot.LoadState(statePath)
+	if err != nil {
+		log.Printf("state load: %v (starting at offset 0)", err)
+		state = bot.State{}
+	}
+
+	client := bot.NewClient(cfg.Token)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	router := bot.NewRouter(cfg, q, eng)
+	router.Log = log
+	router.SaveCfg = func(c bot.Config) error { return c.Save(cfgPath) }
+	worker := bot.NewWorker(q, eng, client, router.ChatID, time.Duration(cfg.ProgressSeconds)*time.Second, log)
+	worker.MaxPosts = cfg.MaxQueue
+	router.Status = worker.Status
+	router.Detail = worker.Detail
+	router.Mute = worker.Mute
+	eng.SetEventSink(worker.OnEvent)
+
+	me, err := client.GetMe(ctx)
+	if err != nil {
+		return fmt.Errorf("el token no funciona: %w", err)
+	}
+	host, _ := os.Hostname()
+	log.Printf("startup: @%s on %s, chat=%d, poll=%ds, progress=%ds, maxQueue=%d",
+		me.Username, host, cfg.ChatID, cfg.PollTimeout, cfg.ProgressSeconds, cfg.MaxQueue)
+	if cfg.ChatID == 0 {
+		log.Printf("not paired yet: send /start <code> from Telegram")
+	}
+	if err := client.SetMyCommands(ctx, commands); err != nil {
+		log.Printf("setMyCommands: %v", err)
+	}
+
+	go worker.Run(ctx)
+	err = poll(ctx, client, router, &state, statePath, log, cfg.PollTimeout)
+	log.Printf("stopped")
+	return err
+}
+
+func poll(ctx context.Context, client *bot.Client, router *bot.Router, state *bot.State, statePath string, log *bot.Logger, pollSeconds int) error {
+	wait := time.Second
+	for ctx.Err() == nil {
+		updates, err := client.GetUpdates(ctx, state.Offset, time.Duration(pollSeconds)*time.Second)
+		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			log.Printf("getUpdates: %v", err)
+			state.LastError = err.Error()
+			_ = state.Save(statePath)
+			sleepCtx(ctx, wait)
+			if wait < 30*time.Second {
+				wait *= 2
+			}
+			continue
+		}
+		wait = time.Second
+		state.LastPollAt = time.Now().UTC()
+		state.LastError = ""
+		changed := false
+		for _, u := range updates {
+			if u.UpdateID >= state.Offset {
+				state.Offset = u.UpdateID + 1
+				changed = true
+			}
+			for _, r := range router.Handle(ctx, u) {
+				deliver(ctx, client, r, log)
+			}
+		}
+		if changed {
+			if err := state.Save(statePath); err != nil {
+				log.Printf("state save: %v", err)
+			}
+		}
+	}
+	return nil
+}
+
+func deliver(ctx context.Context, client *bot.Client, r bot.Reply, log *bot.Logger) {
+	if r.CallbackID != "" {
+		if err := client.AnswerCallback(ctx, r.CallbackID, r.Answer); err != nil {
+			log.Printf("answerCallback: %v", err)
+		}
+	}
+	if r.Text == "" {
+		return
+	}
+	if r.Edit > 0 {
+		if err := client.EditMessage(ctx, r.ChatID, r.Edit, r.Text, r.Keyboard); err == nil {
+			return
+		}
+	}
+	if _, err := client.SendMessage(ctx, r.ChatID, r.Text, r.Keyboard); err != nil {
+		log.Printf("send: %v", err)
+	}
+}
+
+func runDry(base, text string) {
+	dir, err := os.MkdirTemp("", "pawchive-bot-dry")
+	if err != nil {
+		fatal(err)
+	}
+	q, err := queue.Open(filepath.Join(dir, "queue.json"))
+	if err != nil {
+		fatal(err)
+	}
+	cfg := bot.DefaultConfig()
+	cfg.ChatID = 1
+	cfg.UserID = 1
+	cfg.PairingCode = "DRY"
+	r := bot.NewRouter(cfg, q, dryEngine{})
+	u := bot.Update{Message: &bot.Message{ID: 1, From: &bot.User{ID: 1}, Chat: bot.Chat{ID: 1}, Text: text}}
+	replies := r.Handle(context.Background(), u)
+	if len(replies) == 0 {
+		fmt.Println("(sin respuesta: chat no autorizado)")
+		return
+	}
+	for _, reply := range replies {
+		fmt.Println(reply.Text)
+		if reply.Keyboard != nil {
+			for _, row := range reply.Keyboard.Rows {
+				for _, b := range row {
+					fmt.Printf("  [%s] %s\n", b.Text, b.Data)
+				}
+			}
+		}
+	}
+	fmt.Printf("\n(cola: %d; datos temporales: %s)\n", q.Pending(), dir)
+}
+
+type dryEngine struct{}
+
+func (dryEngine) Config() core.Config { return core.DefaultConfig() }
+func (dryEngine) LoadConfig() error   { return nil }
+func (dryEngine) CreatorName(context.Context, string, string) string {
+	return "Creador de prueba"
+}
+func (dryEngine) CreatorTotal(context.Context, string, string) int { return 12 }
+func (dryEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
+	return nil, nil
+}
+func (dryEngine) DownloadPost(context.Context, core.Request) ([]core.FileResult, error) {
+	return nil, nil
+}
+
+func superviseChild() int {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "supervisor:", err)
+		return 1
+	}
+	args := make([]string, 0, len(os.Args)-1)
+	for _, a := range os.Args[1:] {
+		if a != "-supervise" {
+			args = append(args, a)
+		}
+	}
+	starts := 0
+	window := time.Now()
+	for {
+		cmd := exec.Command(exe, args...)
+		cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
+		cmd.Env = append(os.Environ(), "PAWCHIVE_BOT_CHILD=1")
+		err := cmd.Run()
+		if time.Since(window) > 10*time.Minute {
+			starts = 0
+			window = time.Now()
+		}
+		starts++
+		if starts > 3 {
+			fmt.Fprintln(os.Stderr, "supervisor: too many restarts in 10 minutes, giving up")
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "supervisor: bot exited (%v), restarting in 5s\n", err)
+		time.Sleep(5 * time.Second)
+	}
+}
+
+var commands = []bot.BotCommand{
+	{Command: "estado", Description: "Qué se está descargando ahora"},
+	{Command: "cola", Description: "Trabajos pendientes"},
+	{Command: "pausa", Description: "Pausar después del post actual"},
+	{Command: "reanudar", Description: "Reanudar la cola"},
+	{Command: "cancelar", Description: "Quitar un trabajo de la cola"},
+	{Command: "detalle", Description: "Último resumen por post"},
+	{Command: "silenciar", Description: "Silenciar avisos (30m, 1h)"},
+	{Command: "ayuda", Description: "Cómo usar el bot"},
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	os.Exit(1)
+}
