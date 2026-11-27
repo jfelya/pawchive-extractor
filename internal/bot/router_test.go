@@ -13,11 +13,12 @@ import (
 )
 
 type fakeEngine struct {
-	total int
-	name  string
-	posts []pawchive.PostSummary
-	post  *pawchive.Post
-	query string
+	total    int
+	name     string
+	posts    []pawchive.PostSummary
+	post     *pawchive.Post
+	creators []pawchive.Creator
+	query    string
 }
 
 func (f *fakeEngine) Config() core.Config { return core.DefaultConfig() }
@@ -32,6 +33,9 @@ func (f *fakeEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error
 		{Service: "fanbox", User: "59261102", Name: "EggCandy", ServiceLabel: "Fanbox"},
 		{Service: "patreon", User: "79018763", Name: "AlexTheAnteater", ServiceLabel: "Patreon"},
 	}, nil
+}
+func (f *fakeEngine) CreatorCatalogue(context.Context) ([]pawchive.Creator, error) {
+	return f.creators, nil
 }
 func (f *fakeEngine) ListPosts(_ context.Context, _, _ string, offset int, query string) ([]pawchive.PostSummary, error) {
 	f.query = query

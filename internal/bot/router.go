@@ -21,6 +21,7 @@ type Engine interface {
 	CreatorName(ctx context.Context, service, user string) string
 	CreatorTotal(ctx context.Context, service, user string) int
 	TopCreators(ctx context.Context, n int) ([]core.CreatorHit, error)
+	CreatorCatalogue(ctx context.Context) ([]pawchive.Creator, error)
 	ListPosts(ctx context.Context, service, user string, offset int, query string) ([]pawchive.PostSummary, error)
 	SearchPosts(ctx context.Context, q string, offset int) ([]pawchive.PostSummary, error)
 	GetPost(ctx context.Context, service, user, id string) (*pawchive.Post, error)
@@ -74,6 +75,7 @@ type Router struct {
 	Detail  func() string
 	Mute    func(time.Duration)
 	SaveCfg func(Config) error
+	Cat     *Catalogue
 	Log     *Logger
 
 	mu       sync.Mutex
@@ -200,6 +202,8 @@ func (r *Router) runCommand(ctx context.Context, chat int64, cmd, rest string) [
 		return r.view(ctx, chat, rest)
 	case "artistas", "artists", "top":
 		return r.artists(ctx, chat)
+	case "artista", "artist", "quien":
+		return r.artistSearch(ctx, chat, rest)
 	case "buscar", "search":
 		return r.search(ctx, chat, rest)
 	case "estado", "status":
@@ -300,7 +304,7 @@ func (r *Router) link(ctx context.Context, chat int64, text string) []Reply {
 			}},
 		}}
 	}
-	return r.reply(chat, "No reconozco eso. Envíame un enlace de pawchive.pw (post o creador) o /ayuda.")
+	return r.artistSearch(ctx, chat, text)
 }
 
 func (r *Router) handleCallback(ctx context.Context, cb *CallbackQuery) []Reply {

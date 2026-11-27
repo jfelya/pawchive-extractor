@@ -12,9 +12,10 @@ Envíame:
 • Un enlace de creador → eliges descargar todo o ver sus posts
 
 Navegar
-/artistas — top de artistas que has abierto (elige uno)
+/artistas — top 10 de pawchive por popularidad
+/artista <nombre> — buscar un artista por nombre o parecido
 /ver <enlace> — lista de posts con previews y páginas
-/buscar <texto> — busca (dentro del creador abierto, o en todo el sitio)
+/buscar <texto> — busca posts (dentro del creador abierto o en todo el sitio)
 
 Comandos
 /estado — qué se descarga ahora

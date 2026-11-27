@@ -26,8 +26,9 @@ func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
 		})
 	}
 	eng := &fakeEngine{
-		name:  "Tester",
-		posts: posts,
+		name:     "Tester",
+		posts:    posts,
+		creators: testCatalogue().items,
 		post: &pawchive.Post{
 			ID: "1", Service: "patreon", User: "123", Title: "Post 1", Published: "2026-01-02",
 			File:        pawchive.File{Name: "a.jpg", Path: "/data/aaa.jpg"},
@@ -36,6 +37,7 @@ func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
 	}
 	r := NewRouter(Config{ChatID: 1, UserID: 1, MaxQueue: 10}, q, eng)
 	r.SaveCfg = func(Config) error { return nil }
+	r.Cat = OpenCatalogue(filepath.Join(t.TempDir(), "creators.json"))
 	return r, q, eng
 }
 
@@ -149,6 +151,48 @@ func TestArtistsListShowsSeedsAndOpensOne(t *testing.T) {
 	}
 }
 
+func TestArtistSearchFindsSimilarAndOpens(t *testing.T) {
+	r, _, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/artista lewdia"))
+	if len(rr) != 1 || rr[0].Keyboard == nil {
+		t.Fatalf("search reply = %+v", rr)
+	}
+	if !strings.Contains(rr[0].Text, "Lewdia") || !strings.Contains(rr[0].Text, "Lewdua") {
+		t.Fatalf("expected both similar artists:\n%s", rr[0].Text)
+	}
+	data := ""
+	for _, row := range rr[0].Keyboard.Rows {
+		for _, b := range row {
+			if b.Data == "a:fanbox:44514730" {
+				data = b.Data
+			}
+		}
+	}
+	if data == "" {
+		t.Fatalf("Lewdia button missing: %+v", rr[0].Keyboard.Rows)
+	}
+	out := r.Handle(context.Background(), callback(data))
+	if len(out) != 1 || out[0].Keyboard == nil {
+		t.Fatalf("selecting the artist did not open posts: %+v", out)
+	}
+}
+
+func TestPlainNameSearchesArtists(t *testing.T) {
+	r, _, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "maplstr"))
+	if len(rr) != 1 || !strings.Contains(rr[0].Text, "Maplestar") {
+		t.Fatalf("typo not matched:\n%+v", rr)
+	}
+}
+
+func TestArtistSearchWithoutMatches(t *testing.T) {
+	r, _, _ := newBrowseRouter(t)
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "/artista zzzzzz"))
+	if len(rr) != 1 || !strings.Contains(rr[0].Text, "No encontré") {
+		t.Fatalf("expected a no-results reply: %+v", rr)
+	}
+}
+
 func TestLazyPagingLoadsMorePosts(t *testing.T) {
 	q, err := queue.Open(filepath.Join(t.TempDir(), "queue.json"))
 	if err != nil {
@@ -181,4 +225,3 @@ func TestLazyPagingLoadsMorePosts(t *testing.T) {
 		t.Fatalf("page 8 needs 64 posts loaded, got %d", n)
 	}
 }
-

@@ -32,6 +32,7 @@ func main() {
 		supervise  = flag.Bool("supervise", false, "restart the bot if it dies (max 3 times in 10 minutes)")
 		background = flag.Bool("background", false, "run detached with no console window")
 		tray       = flag.Bool("tray", false, "run in the notification area with a menu (no console)")
+		console    = flag.Bool("console", false, "run in the foreground with a console window (debug)")
 		showVer    = flag.Bool("version", false, "print the version")
 	)
 	flag.Parse()
@@ -74,7 +75,9 @@ func main() {
 		fmt.Println("Usa -tray o -supervise, no ambos.")
 		return
 	}
-	if (*background || *tray) && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
+	// Double-clicking the exe should land in the tray, not leave a console open.
+	trayMode := *tray || (!*console && !*background && !*supervise)
+	if (*background || trayMode) && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
 		if instanceExists() {
 			fmt.Println("PawchiveBot ya está en ejecución.")
 			return
@@ -100,7 +103,7 @@ func main() {
 	defer stop()
 
 	st := &appState{}
-	if *tray {
+	if trayMode {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
@@ -199,6 +202,7 @@ func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState
 	router := bot.NewRouter(cfg, q, eng)
 	router.Log = log
 	router.SaveCfg = func(c bot.Config) error { return c.Save(cfgPath) }
+	router.Cat = bot.OpenCatalogue(filepath.Join(base, "creators-cache.json"))
 	worker := bot.NewWorker(q, eng, client, router.ChatID, time.Duration(cfg.ProgressSeconds)*time.Second, log)
 	worker.MaxPosts = cfg.MaxQueue
 	router.Status = worker.Status
@@ -222,6 +226,15 @@ func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState
 	if err := client.SetMyCommands(ctx, commands); err != nil {
 		log.Printf("setMyCommands: %v", err)
 	}
+	go func() {
+		wctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		if err := router.Cat.Ensure(wctx, eng.CreatorCatalogue); err != nil {
+			log.Printf("catalogue: %v", err)
+			return
+		}
+		log.Printf("catalogue ready: %d creators", router.Cat.Len())
+	}()
 
 	go worker.Run(ctx)
 	err = poll(ctx, client, router, &state, statePath, log, cfg.PollTimeout)
@@ -373,6 +386,12 @@ func (dryEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error) {
 		{Service: "fanbox", User: "2", Name: "Artista de prueba 2", ServiceLabel: "Fanbox"},
 	}, nil
 }
+func (dryEngine) CreatorCatalogue(context.Context) ([]pawchive.Creator, error) {
+	return []pawchive.Creator{
+		{ID: "1", Name: "Artista de prueba 1", PublicID: "artista1", Service: "patreon", Favorited: 10},
+		{ID: "2", Name: "Artista de prueba 2", PublicID: "artista2", Service: "fanbox", Favorited: 5},
+	}, nil
+}
 func (dryEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
 	return dryPosts(), nil
 }
@@ -436,6 +455,7 @@ func superviseChild() int {
 
 var commands = []bot.BotCommand{
 	{Command: "artistas", Description: "Top 10 de pawchive por popularidad"},
+	{Command: "artista", Description: "Buscar un artista por nombre"},
 	{Command: "ver", Description: "Navegar posts con previews"},
 	{Command: "buscar", Description: "Buscar posts por texto"},
 	{Command: "estado", Description: "Qué se está descargando ahora"},

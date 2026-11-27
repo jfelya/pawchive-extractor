@@ -236,6 +236,12 @@ func (c *Core) TopCreators(ctx context.Context, n int) ([]CreatorHit, error) {
 	return hits, nil
 }
 
+// CreatorCatalogue downloads the full creator list (~18 MB) used for fuzzy
+// search. Callers should cache it.
+func (c *Core) CreatorCatalogue(ctx context.Context) ([]pawchive.Creator, error) {
+	return c.API.Creators(ctxOr(ctx))
+}
+
 // SearchCreators queries the site's creator directory so creators that are not
 // in the local index can be discovered. It parses text only.
 func (c *Core) SearchCreators(ctx context.Context, query string) ([]CreatorHit, error) {

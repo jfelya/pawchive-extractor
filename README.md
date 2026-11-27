@@ -41,14 +41,16 @@ Encola descargas desde el móvil con el mismo motor, índice y carpeta que la ap
 
 ```powershell
 .\PawchiveBot.exe -setup   # pide el token de @BotFather y da un código
-.\PawchiveBot.exe -tray    # bandeja: abrir app, carpeta, logs y estado
+.\PawchiveBot.exe          # bandeja, sin consola
 ```
 
 Envía un enlace de post (se encola al momento) o de creador (descargar todo o
-ver posts). `/artistas` muestra el top 10 real de pawchive; `/ver <enlace>`
-navega con previews y casillas para elegir archivos; `/buscar <texto>` busca
-dentro del creador. Además: `/estado`, `/cola`, `/pausa`, `/reanudar`,
-`/cancelar <id>`, `/detalle`.
+ver posts). `/artistas` muestra el top 10 real de pawchive; `/artista <nombre>`
+busca por nombre o parecido; `/ver <enlace>` navega con previews y casillas para
+elegir archivos; `/buscar <texto>` busca posts. Además: `/estado`, `/cola`,
+`/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
+El bot arranca solo al iniciar sesión (acceso directo `Pawchive Bot` en
+`shell:startup`) y se puede abrir sin consola con `start-bot.vbs`.
 El PC debe estar encendido: las descargas corren aquí. Guía completa:
 [docs/TELEGRAM-BOT.md](docs/TELEGRAM-BOT.md).
 

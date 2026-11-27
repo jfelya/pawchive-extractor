@@ -50,30 +50,19 @@ $env:PAWCHIVE_BOT_TOKEN = "123:ABC"   # solo para pruebas; no se guarda
 ## Uso diario
 
 ```powershell
-.\PawchiveBot.exe            # long polling, sin puertos abiertos
-.\PawchiveBot.exe -supervise # reinicia el bot si muere (máx. 3/10 min)
+.\PawchiveBot.exe            # sin argumentos: bandeja, sin consola
+.\PawchiveBot.exe -tray      # lo mismo, explícito
+.\PawchiveBot.exe -background
+.\PawchiveBot.exe -console   # consola en primer plano (depurar)
 ```
 
-Déjalo abierto. Si el PC se apaga, `/estado` lo dice y nada avanza.
+Doble clic en el `.exe` también abre la bandeja. Para cero parpadeo de consola,
+usa `start-bot.vbs` (lo lanza oculto). Si el PC se apaga, `/estado` lo dice y
+nada avanza.
 
-Sin ventana de consola:
-
-```powershell
-.\PawchiveBot.exe -tray        # icono en la bandeja con menú
-.\PawchiveBot.exe -background  # silencioso, sin icono
-```
-
-El menú de la bandeja abre la app principal, la carpeta de descargas y los logs,
-muestra la cola y permite salir. Para pararlo desde fuera: Administrador de
-tareas → `PawchiveBot`, o `taskkill /IM PawchiveBot.exe`.
-
-Al iniciar sesión: un acceso directo en `shell:startup` con `-tray` es
-suficiente. Si molesta el parpadeo de consola, una tarea programada "al iniciar
-sesión" apuntando al mismo `.exe`. No hay nada aparte que mantener: el día que
-la app crezca, se reconstruye el mismo binario.
-
-El modo `-tray`/`-background` no afecta a `-setup` ni a `-dry-run`, que siguen
-usando la consola.
+Al iniciar sesión ya hay un acceso directo en `shell:startup`
+(`Pawchive Bot.lnk` → `start-bot.vbs`). Para quitarlo, borra ese acceso directo.
+Si mueves la carpeta del proyecto, vuelve a crearlo o edita su ruta.
 
 ## Comandos
 
@@ -81,6 +70,7 @@ usando la consola.
 |---|---|
 | `/ayuda` | Lista de comandos y qué enlaces acepta |
 | `/artistas` | Top 10 de pawchive por popularidad (se actualiza) |
+| `/artista <nombre>` | Busca artistas por nombre exacto o parecido |
 | `/ver <enlace>` | Navegar un creador o abrir un post con preview |
 | `/buscar <texto>` | Buscar dentro del creador abierto, o en todo el sitio |
 | `/estado` | Post actual, archivo, %, cola, fallos y PC |
@@ -90,6 +80,16 @@ usando la consola.
 | `/cancelar <id>` | Quita un trabajo **en cola**; no borra archivos |
 | `/detalle` | Desglose por post del último lote |
 | `/silenciar 30m\|1h\|2h` | Silencia progreso y resúmenes |
+
+## Buscar artistas
+
+- `/artista <nombre>` o **envía el nombre directamente** (sin enlace): busca en
+  el catálogo completo del sitio y devuelve hasta 10 coincidencias.
+- Orden: exacto, empieza por, contiene, y luego parecido por distancia de
+  edición (tolera erratas); la popularidad solo desempata.
+- Cada resultado es un botón que abre sus posts con `/ver`.
+- El catálogo (~100.000 artistas, 18 MB) se guarda en
+  `creators-cache.json` y se refresca cada 7 días.
 
 ## Navegar desde el bot
 
@@ -130,6 +130,7 @@ En `%APPDATA%\PawchiveExtractor\`:
 | `bot.json` | Token cifrado (DPAPI), chat autorizado, límites |
 | `queue.json` | Cola persistente; un job `running` vuelve a `queued` al arrancar |
 | `bot-state.json` | Offset de `getUpdates` y último error |
+| `creators-cache.json` | Catálogo de artistas (~18 MB), se refresca cada 7 días |
 | `logs\bot-AAAAMMDD.log` | Una línea por evento, sin token ni chat id; rota a 2 MB, 7 días |
 
 La cola se escribe **antes** de empezar cada trabajo, así que matar el proceso
