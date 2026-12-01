@@ -6,6 +6,7 @@
 *.so
 *.dylib
 *.syso
+!cmd/bot/rsrc_windows_amd64.syso
 
 # Wails generated bindings (recreated by `wails build`)
 /frontend/wailsjs/

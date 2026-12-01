@@ -50,17 +50,17 @@ $env:PAWCHIVE_BOT_TOKEN = "123:ABC"   # solo para pruebas; no se guarda
 ## Uso diario
 
 ```powershell
-.\PawchiveBotTray.exe   # bandeja, sin consola (doble clic)
-.\PawchiveBot.exe       # consola: -setup, -dry-run, -console
+.\PawchiveBot.exe        # bandeja, sin consola persistente
+.\PawchiveBot.exe -setup # consola, solo para configurar
 ```
 
-`PawchiveBotTray.exe` es el mismo bot compilado como app de Windows (`-H
-windowsgui`): no abre consola y vive en la bandeja. `PawchiveBot.exe` sirve para
-configurar y depurar. Si el PC se apaga, `/estado` lo dice y nada avanza.
+Es **un solo ejecutable**. En modo bandeja se relanza oculto y la consola se
+cierra; `-console` lo deja en primer plano para depurar. Si el PC se apaga,
+`/estado` lo dice y nada avanza.
 
 Al iniciar sesión ya hay un acceso directo en `shell:startup`
-(`Pawchive Bot.lnk` → `PawchiveBotTray.exe`). Para quitarlo, borra ese acceso
-directo. Si mueves la carpeta del proyecto, edita su ruta.
+(`Pawchive Bot.lnk` → `PawchiveBot.exe`, minimizado). Para quitarlo, borra ese
+acceso directo. Si mueves la carpeta del proyecto, edita su ruta.
 
 ## Comandos
 
