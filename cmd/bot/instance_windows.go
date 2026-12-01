@@ -68,3 +68,16 @@ func detachSelf() error {
 func hideChild(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 }
+
+var (
+	kernel32             = windows.NewLazySystemDLL("kernel32.dll")
+	procGetConsoleWindow = kernel32.NewProc("GetConsoleWindow")
+)
+
+// hasConsole reports whether this process owns a console. A windowsgui build
+// (PawchiveBotTray.exe) does not, so it runs the tray in place instead of
+// relaunching itself.
+func hasConsole() bool {
+	h, _, _ := procGetConsoleWindow.Call()
+	return h != 0
+}

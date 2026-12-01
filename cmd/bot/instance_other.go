@@ -11,3 +11,5 @@ func instanceExists() bool { return false }
 func detachSelf() error { return nil }
 
 func hideChild(*exec.Cmd) {}
+
+func hasConsole() bool { return true }

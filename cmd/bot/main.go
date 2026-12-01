@@ -77,7 +77,7 @@ func main() {
 	}
 	// Double-clicking the exe should land in the tray, not leave a console open.
 	trayMode := *tray || (!*console && !*background && !*supervise)
-	if (*background || trayMode) && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" {
+	if (*background || trayMode) && os.Getenv("PAWCHIVE_BOT_DAEMON") == "" && hasConsole() {
 		if instanceExists() {
 			fmt.Println("PawchiveBot ya está en ejecución.")
 			return

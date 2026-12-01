@@ -149,10 +149,9 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   (`/artists?sort_by=favorited&order=desc`), con botón de actualizar.
 - `/artista <nombre>` (o enviar el nombre) busca en el catálogo completo
   (~100.000 artistas, cacheado 7 días) con exactitud y tolerancia a erratas.
-- Se lanza sin ventana con `-tray` (bandeja con menú para abrir la app, la
-  carpeta y los logs) o con `-background`; sin argumentos también usa bandeja.
-  `start-bot.vbs` evita el parpadeo de consola y es lo que arranca al iniciar
-  sesión.
+- Se lanza sin ventana con `PawchiveBotTray.exe` (bandeja con menú para abrir
+  la app, la carpeta y los logs) o con `-background`; sin argumentos también usa
+  bandeja. El acceso directo de inicio apunta al ejecutable de bandeja.
 - La cola se escribe antes de empezar cada job: matar el proceso no pierde
   trabajo; al arrancar, lo `running` vuelve a `queued` y los archivos ya
   registrados se omiten.
