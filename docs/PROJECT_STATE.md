@@ -182,18 +182,26 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   índice apunta a cada ZIP.
 - **EggCandy**: 21 posts con ZIP → solo carpeta inglesa extraída y convertida
   (165 WebP, lado mayor 1920), imágenes sueltas y portadas eliminadas, ZIP
-  originales conservados en `_zips_original`; 393 registros (incluye los tres
-  posts "Camgirl" recuperados desde el backup) apuntando a los WebP. Esos 393
-  archivos ya no existen: con "Recordar" activo no se re-descargan; apagarlo
-  provocaría 393 descargas.
+  originales conservados en `_zips_original`; **393 registros reapuntados a los
+  32 ZIP por post** (0 con `dest` inexistente). Se limpió `sha256` de esos
+  registros para que un duplicado futuro no copie el ZIP como si fuera una
+  imagen.
 
 ### Archivos comprimidos como destino
 
 Si el usuario comprime las carpetas finales, el índice se puede actualizar
-apuntando `dest` al `.zip` correspondiente (mismo `sha256`/`bytes` para todos los
-registros de ese ZIP). La app no lee dentro del ZIP, pero `isDownloaded` sigue
-siendo verdadero y no vuelve a descargar. Es la solución usada aquí para
-`10 Meters Tall` y `Natasha - lewdua`.
+apuntando `dest` al `.zip` correspondiente. La app no lee dentro del ZIP, pero
+`isDownloaded` sigue siendo verdadero y no vuelve a descargar. Es la solución
+usada para `10 Meters Tall`, `Natasha - lewdua` y `EggCandy`.
+
+**Importante al repuntar a ZIP:** borrar `sha256` de esos registros y reconstruir
+el mapa `hashes`. Si se deja el hash original, un archivo futuro con el mismo
+hash haría que la app copie el ZIP entero como si fuera esa imagen. Se limpiaron
+1.895 registros con `dest` ZIP en los tres archivos.
+
+Quedan 11 registros fuera de EggCandy apuntando a carpetas movidas fuera de
+`Pawchive` (FasstArt: Gardevoir ×2; 玲瓏: un post). No se repuntaron porque el
+destino nuevo no está en el árbol; no afectan a EggCandy.
 
 Guía reutilizable: `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE.md`.
 

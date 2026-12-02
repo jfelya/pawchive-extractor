@@ -139,6 +139,8 @@ Comportamiento:
   puede reparar por hash.
 - Si las carpetas se comprimen en ZIP, los registros pueden apuntar al propio
   `.zip`: la app no lee dentro, pero sigue considerando el contenido descargado.
+  Al repuntar hay que borrar el `sha256` de esos registros (si no, un duplicado
+  futuro copiaría el ZIP como si fuera la imagen).
 - **Recordar descargas sin el archivo** (Ajustes, activado por defecto): un
   registro cuenta como descargado aunque el archivo se haya movido o borrado.
 - **Gestión del índice** (Ajustes): lista agrupada por artista con número de

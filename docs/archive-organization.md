@@ -132,6 +132,16 @@ El índice (`index.json`) tiene registros con
 7. **No tocar registros de otros creadores.**
 8. Verificar: 0 registros del creador con `dest` inexistente.
 
+### Destino ZIP
+
+Si `dest` apunta a un `.zip`:
+
+- **Borrar `sha256`** del registro (no es el hash de la imagen) y reconstruir
+  `hashes`. Si se deja, un duplicado futuro hará que la app copie el ZIP entero
+  como si fuera un archivo.
+- `bytes` puede quedar como referencia; la app no lee dentro del ZIP.
+- Verificar que el ZIP existe y que el registro ya no aparece en `hashes`.
+
 ## 8. Documentación del resultado
 
 Dejar en la carpeta final un `_report.txt` con: número de historias, imágenes,
