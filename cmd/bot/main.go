@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -108,6 +109,7 @@ func main() {
 		go func() {
 			defer close(done)
 			if err := run(ctx, base, cfgPath, cfg, st); err != nil {
+				st.setErr(err.Error())
 				fmt.Fprintln(os.Stderr, "error:", err)
 			}
 		}()
@@ -142,7 +144,7 @@ func runSetup(base, cfgPath, token string, chat int64) error {
 	client := bot.NewClient(token)
 	me, err := client.GetMe(ctx)
 	if err != nil {
-		return fmt.Errorf("el token no funciona: %w", err)
+		return redact(fmt.Errorf("el token no funciona: %w", err), token)
 	}
 
 	cfg.Token = token
@@ -168,6 +170,9 @@ func runSetup(base, cfgPath, token string, chat int64) error {
 	fmt.Printf("\nCódigo de emparejamiento: %s\n", cfg.PairingCode)
 	fmt.Printf("En Telegram, abre @%s y envía:  /start %s\n", me.Username, cfg.PairingCode)
 	fmt.Println("Después deja PawchiveBot.exe ejecutándose.")
+	if instanceExists() {
+		fmt.Println("\nHay un bot en ejecución: reinícialo para aplicar el token nuevo.")
+	}
 	return nil
 }
 
@@ -202,7 +207,6 @@ func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState
 	router := bot.NewRouter(cfg, q, eng)
 	router.Log = log
 	router.SaveCfg = func(c bot.Config) error { return c.Save(cfgPath) }
-	router.Cat = bot.OpenCatalogue(filepath.Join(base, "creators-cache.json"))
 	worker := bot.NewWorker(q, eng, client, router.ChatID, time.Duration(cfg.ProgressSeconds)*time.Second, log)
 	worker.MaxPosts = cfg.MaxQueue
 	router.Status = worker.Status
@@ -215,7 +219,7 @@ func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState
 
 	me, err := client.GetMe(ctx)
 	if err != nil {
-		return fmt.Errorf("el token no funciona: %w", err)
+		return redact(fmt.Errorf("el token no funciona: %w", err), cfg.Token)
 	}
 	host, _ := os.Hostname()
 	log.Printf("startup: @%s on %s, chat=%d, poll=%ds, progress=%ds, maxQueue=%d",
@@ -229,11 +233,11 @@ func run(ctx context.Context, base, cfgPath string, cfg bot.Config, st *appState
 	go func() {
 		wctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
-		if err := router.Cat.Ensure(wctx, eng.CreatorCatalogue); err != nil {
+		if err := eng.WarmCreators(wctx); err != nil {
 			log.Printf("catalogue: %v", err)
 			return
 		}
-		log.Printf("catalogue ready: %d creators", router.Cat.Len())
+		log.Printf("catalogue ready: %d creators", eng.Cat.Len())
 	}()
 
 	go worker.Run(ctx)
@@ -386,10 +390,10 @@ func (dryEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error) {
 		{Service: "fanbox", User: "2", Name: "Artista de prueba 2", ServiceLabel: "Fanbox"},
 	}, nil
 }
-func (dryEngine) CreatorCatalogue(context.Context) ([]pawchive.Creator, error) {
-	return []pawchive.Creator{
-		{ID: "1", Name: "Artista de prueba 1", PublicID: "artista1", Service: "patreon", Favorited: 10},
-		{ID: "2", Name: "Artista de prueba 2", PublicID: "artista2", Service: "fanbox", Favorited: 5},
+func (dryEngine) FindCreators(context.Context, string, int) ([]core.CreatorHit, error) {
+	return []core.CreatorHit{
+		{Service: "patreon", User: "1", Name: "Artista de prueba 1", ServiceLabel: "Patreon"},
+		{Service: "fanbox", User: "2", Name: "Artista de prueba 2", ServiceLabel: "Fanbox"},
 	}, nil
 }
 func (dryEngine) ListPosts(context.Context, string, string, int, string) ([]pawchive.PostSummary, error) {
@@ -480,4 +484,14 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err)
 	os.Exit(1)
+}
+
+// redact keeps the token out of console text and tray messages. Network errors
+// from http.Client include the request URL, which carries the token.
+func redact(err error, secret string) error {
+	if err == nil || secret == "" {
+		return err
+	}
+	msg := strings.ReplaceAll(err.Error(), secret, "[token]")
+	return errors.New(msg)
 }

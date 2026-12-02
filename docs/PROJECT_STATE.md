@@ -1,6 +1,6 @@
 # Estado del proyecto — Pawchive Extractor
 
-Última actualización: 2026-11-26
+Última actualización: 2026-12-02
 
 Documento de contexto autoritativo. Para detalles de diseño, ver
 `docs/superpowers/specs/2026-11-24-pawchive-extractor-design.md`; para la paleta,
@@ -87,11 +87,12 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
 - Clave `servicio|postID|rutaOrigen`; el ID del post evita colisiones cuando un
   mismo archivo aparece en varios posts.
 - Campos: `dest`, `sha256`, `bytes`, `name`, `orig_path`, `source`, `kind`,
-  `title`, `downloaded_at`.
+  `title`, `downloaded_at`. `bytes` es el tamaño final en disco (WebP incluido).
 - `hashes`: `sha256 → clave`.
-- `isDownloaded` exige registro **y** archivo en disco; si falta, se reintenta.
-  La opción **Recordar descargas sin el archivo** (Ajustes, activada por defecto)
-  hace que baste el registro: mover o borrar las carpetas no provoca re-descargas.
+- Por defecto `isDownloaded` exige registro **y** archivo en disco; si falta, se
+  reintenta. La opción **Recordar descargas sin el archivo** (Ajustes, activada
+  por defecto) hace que baste el registro: mover o borrar las carpetas no
+  provoca re-descargas.
 - **Gestión del índice**: en Ajustes se lista por artista (registros, tamaño,
   cuántos sin archivo) con opción de borrar un artista o todo el índice. Al
   descargar algo ya registrado, la app pregunta si quieres bajarlo de nuevo.
@@ -142,20 +143,22 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   expanden en posts (máx. 2.000). Resumen al cerrar cada lote + `/detalle`.
 - Comandos: `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`,
   `/detalle`, `/silenciar`, `/ayuda`.
+- Un fallo de post no detiene el lote: se reintenta una vez a los 30 s y, si
+  vuelve a fallar, se anota.
 - Navegador visual: `/ver <creador>` pagina 8 posts con botones (carga perezosa),
-  abre el post con su preview, permite marcar archivos (`☐/☑`), descargar solo
-  esos o todo, y `/buscar` dentro del creador o en todo el sitio.
-- `/artistas` muestra el top 10 real de pawchive por popularidad
-  (`/artists?sort_by=favorited&order=desc`), con botón de actualizar.
-- `/artista <nombre>` (o enviar el nombre) busca en el catálogo completo
-  (~100.000 artistas, cacheado 7 días) con exactitud y tolerancia a erratas.
+  abre el post con su preview, permite marcar archivos (`☐/☑`) en páginas de 8,
+  descargar solo esos o todo, y `/buscar` dentro del creador o en todo el sitio.
+- `/artista <nombre>` (o el nombre a secas) usa el mismo catálogo cacheado que
+  la app (~100.000 artistas) con coincidencia exacta, prefijo, contenido y
+  erratas. El catálogo se refresca cada 7 días.
+- La app de escritorio usa ese mismo catálogo para su búsqueda de creadores.
+- La bandeja muestra el error si el bot no puede arrancar (token revocado, red).
 - Se lanza sin ventana con `PawchiveBot.exe` (bandeja con menú para abrir la app,
   la carpeta y los logs) o con `-background`; la consola se cierra al arrancar y
   el acceso directo de inicio apunta al mismo ejecutable.
 - La cola se escribe antes de empezar cada job: matar el proceso no pierde
   trabajo; al arrancar, lo `running` vuelve a `queued` y los archivos ya
   registrados se omiten.
-- Un fallo de post no detiene el lote: se reintenta una vez y se anota.
 - Guía: `docs/TELEGRAM-BOT.md`.
 
 ## Limitaciones conocidas
@@ -179,8 +182,10 @@ Cada resultado reporta su origen (`full`, `signed`, `preview`) y la UI lo muestr
   índice apunta a cada ZIP.
 - **EggCandy**: 21 posts con ZIP → solo carpeta inglesa extraída y convertida
   (165 WebP, lado mayor 1920), imágenes sueltas y portadas eliminadas, ZIP
-  originales conservados en `_zips_original`; 385 registros (incluye los tres
-  posts "Camgirl" recuperados desde el backup) apuntando a los WebP.
+  originales conservados en `_zips_original`; 393 registros (incluye los tres
+  posts "Camgirl" recuperados desde el backup) apuntando a los WebP. Esos 393
+  archivos ya no existen: con "Recordar" activo no se re-descargan; apagarlo
+  provocaría 393 descargas.
 
 ### Archivos comprimidos como destino
 
@@ -208,6 +213,7 @@ Guía reutilizable: `C:\Users\Fely\Documents\Pawchive\ARCHIVE_ORGANIZATION_GUIDE
 `go test ./...` cubre cliente API, resolver, descarga (UA, fallback, magic
 bytes), naming/romanización, store (claves por post, migración, dos escritores
 concurrentes), imageproc (encoder embebido, resize, upscale, tope de tamaño),
-core (ParseInput, parseo de creadores, encodeBest, descarga completa con fetcher
-falso) y bot (cliente Telegram, router de comandos, allowlist, confirmación de
-creador, pausa/cancelación).
+creators (búsqueda exacta, prefijo, erratas, ruido multibyte), core (ParseInput,
+parseo de creadores, encodeBest, descarga completa con fetcher falso, búsqueda
+sobre el catálogo) y bot (cliente Telegram, router de comandos, allowlist,
+confirmación de creador, pausa/cancelación, paginación de archivos, reintentos).

@@ -135,7 +135,16 @@ func (w *Worker) expand(ctx context.Context, job queue.Job) {
 		return
 	}
 	jobs := make([]queue.Job, 0, len(posts))
+	existing := map[string]bool{}
+	for _, j := range w.Q.Batch(job.Batch) {
+		if j.Kind == queue.KindPost {
+			existing[j.PostID] = true
+		}
+	}
 	for _, p := range posts {
+		if existing[p.ID] {
+			continue // already queued or done after an interrupted expansion
+		}
 		title := p.Title
 		if title == "" {
 			title = "post " + p.ID
@@ -196,6 +205,12 @@ func (w *Worker) download(ctx context.Context, job queue.Job) {
 		Service: job.Service, User: job.User, Creator: job.Creator,
 		PostID: job.PostID, Paths: job.Paths, AllowPreview: true,
 	})
+	if err != nil && job.Attempts < 2 {
+		if rerr := w.Q.Requeue(job.ID, 30*time.Second); rerr == nil {
+			w.logf("post %s attempt %d failed, retrying in 30s: %v", job.PostID, job.Attempts, err)
+			return
+		}
+	}
 	st := tally(results)
 	if err != nil {
 		st.Failed++
@@ -306,6 +321,11 @@ func (w *Worker) OnEvent(e core.Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch e.Type {
+	case "post":
+		w.snap.FilesTotal = int(e.Total)
+		w.snap.FilesDone = 0
+		w.snap.Percent = 0
+		w.snap.File = ""
 	case "progress":
 		if e.Total > 0 {
 			w.snap.Percent = int(e.Written * 100 / e.Total)

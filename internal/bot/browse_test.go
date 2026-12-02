@@ -28,7 +28,7 @@ func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
 	eng := &fakeEngine{
 		name:     "Tester",
 		posts:    posts,
-		creators: testCatalogue().items,
+		creators: sampleCreators(),
 		post: &pawchive.Post{
 			ID: "1", Service: "patreon", User: "123", Title: "Post 1", Published: "2026-01-02",
 			File:        pawchive.File{Name: "a.jpg", Path: "/data/aaa.jpg"},
@@ -37,7 +37,6 @@ func newBrowseRouter(t *testing.T) (*Router, *queue.Queue, *fakeEngine) {
 	}
 	r := NewRouter(Config{ChatID: 1, UserID: 1, MaxQueue: 10}, q, eng)
 	r.SaveCfg = func(Config) error { return nil }
-	r.Cat = OpenCatalogue(filepath.Join(t.TempDir(), "creators.json"))
 	return r, q, eng
 }
 
@@ -94,6 +93,40 @@ func TestBrowseCreatorPaginatesOpensAndSelects(t *testing.T) {
 	back := r.Handle(context.Background(), callback("b"))
 	if len(back) != 1 || back[0].Delete != 11 || back[0].Edit != 10 {
 		t.Fatalf("back failed: %+v", back)
+	}
+}
+
+func TestFilePagingAndSelectionBeyondEight(t *testing.T) {
+	r, q, eng := newBrowseRouter(t)
+	files := make([]pawchive.File, 12)
+	for i := range files {
+		files[i] = pawchive.File{Name: fmt.Sprintf("file%02d.jpg", i+1), Path: fmt.Sprintf("/data/f%02d.jpg", i+1)}
+	}
+	eng.post = &pawchive.Post{
+		ID: "1", Service: "patreon", User: "123", Title: "Many files", Published: "2026-01-02",
+		File: files[0], Attachments: files[1:],
+	}
+	opened := r.Handle(context.Background(), msgUpdate(1, 1, "/ver https://pawchive.pw/patreon/user/123/post/1"))
+	if len(opened) != 1 || !strings.Contains(opened[0].Text, "página 1/2") {
+		t.Fatalf("file paging header missing: %+v", opened)
+	}
+	opened[0].Track(11, true)
+
+	second := r.Handle(context.Background(), callback("f:1"))
+	if len(second) != 1 || !strings.Contains(second[0].Text, "página 2/2") {
+		t.Fatalf("second file page not shown: %+v", second)
+	}
+	toggled := r.Handle(context.Background(), callback("t:8"))
+	if len(toggled) != 1 || !strings.Contains(toggled[0].Text, "☑ 09") {
+		t.Fatalf("file 9 not selectable: %+v", toggled)
+	}
+	dl := r.Handle(context.Background(), callback("d:sel"))
+	if len(dl) != 1 || !strings.Contains(dl[0].Answer, "Encolado (1") {
+		t.Fatalf("selected download failed: %+v", dl)
+	}
+	jobs := q.All()
+	if len(jobs) != 1 || len(jobs[0].Paths) != 1 || jobs[0].Paths[0] != "/data/f09.jpg" {
+		t.Fatalf("job paths = %+v", jobs)
 	}
 }
 
@@ -157,8 +190,8 @@ func TestArtistSearchFindsSimilarAndOpens(t *testing.T) {
 	if len(rr) != 1 || rr[0].Keyboard == nil {
 		t.Fatalf("search reply = %+v", rr)
 	}
-	if !strings.Contains(rr[0].Text, "Lewdia") || !strings.Contains(rr[0].Text, "Lewdua") {
-		t.Fatalf("expected both similar artists:\n%s", rr[0].Text)
+	if !strings.Contains(rr[0].Text, "Lewdia") {
+		t.Fatalf("expected the matching artist:\n%s", rr[0].Text)
 	}
 	data := ""
 	for _, row := range rr[0].Keyboard.Rows {
@@ -179,9 +212,9 @@ func TestArtistSearchFindsSimilarAndOpens(t *testing.T) {
 
 func TestPlainNameSearchesArtists(t *testing.T) {
 	r, _, _ := newBrowseRouter(t)
-	rr := r.Handle(context.Background(), msgUpdate(1, 1, "maplstr"))
+	rr := r.Handle(context.Background(), msgUpdate(1, 1, "maplestar"))
 	if len(rr) != 1 || !strings.Contains(rr[0].Text, "Maplestar") {
-		t.Fatalf("typo not matched:\n%+v", rr)
+		t.Fatalf("name not matched:\n%+v", rr)
 	}
 }
 

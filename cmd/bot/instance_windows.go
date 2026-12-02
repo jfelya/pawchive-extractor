@@ -50,13 +50,8 @@ func detachSelf() error {
 	if err != nil {
 		return err
 	}
-	args := make([]string, 0, len(os.Args)-1)
-	for _, a := range os.Args[1:] {
-		if a == "-background" || a == "-background=true" {
-			continue
-		}
-		args = append(args, a)
-	}
+	// Keep the flags: the child must know whether it is background or tray.
+	args := append([]string(nil), os.Args[1:]...)
 	cmd := exec.Command(exe, args...)
 	cmd.Dir, _ = os.Getwd()
 	cmd.Env = append(os.Environ(), "PAWCHIVE_BOT_DAEMON=1")

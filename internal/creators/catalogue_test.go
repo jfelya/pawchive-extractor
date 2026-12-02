@@ -1,4 +1,4 @@
-package bot
+package creators
 
 import (
 	"testing"

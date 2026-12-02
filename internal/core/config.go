@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"pawchive-extractor/internal/creators"
 	"pawchive-extractor/internal/download"
 	"pawchive-extractor/internal/pawchive"
 	"pawchive-extractor/internal/resolve"
@@ -94,6 +95,7 @@ type Core struct {
 	API *pawchive.Client
 	DL  Fetcher
 	IDX *store.Store
+	Cat *creators.Catalogue
 
 	mu     sync.Mutex
 	cfg    Config
@@ -122,6 +124,7 @@ func Open(dir string) (*Core, error) {
 		API:    pawchive.New(),
 		DL:     download.New(),
 		IDX:    idx,
+		Cat:    creators.Open(filepath.Join(dir, "creators-cache.json")),
 		cfg:    DefaultConfig(),
 		totals: map[string]int{},
 	}

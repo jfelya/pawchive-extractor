@@ -23,14 +23,21 @@ var trayIcon []byte
 
 // appState exposes the running worker/queue to the tray menu.
 type appState struct {
-	mu sync.Mutex
-	w  *bot.Worker
-	q  *queue.Queue
+	mu  sync.Mutex
+	w   *bot.Worker
+	q   *queue.Queue
+	err string
 }
 
 func (s *appState) set(w *bot.Worker, q *queue.Queue) {
 	s.mu.Lock()
 	s.w, s.q = w, q
+	s.mu.Unlock()
+}
+
+func (s *appState) setErr(msg string) {
+	s.mu.Lock()
+	s.err = msg
 	s.mu.Unlock()
 }
 
@@ -93,6 +100,12 @@ func runTray(ctx context.Context, cancel context.CancelFunc, base string, cfg bo
 }
 
 func trayStatus(st *appState) string {
+	st.mu.Lock()
+	errMsg := st.err
+	st.mu.Unlock()
+	if errMsg != "" {
+		return "Error: " + clip(errMsg, 60)
+	}
 	w, q := st.get()
 	if q == nil {
 		return "Iniciando…"
@@ -138,6 +151,14 @@ func openExplorer(path string) {
 		return
 	}
 	_ = exec.Command("explorer.exe", path).Start()
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // downloadFolder reads the app config so the tray opens the real destination.

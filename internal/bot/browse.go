@@ -11,7 +11,10 @@ import (
 	"pawchive-extractor/internal/resolve"
 )
 
-const pageSize = 8
+const (
+	pageSize     = 8
+	filePageSize = 8
+)
 
 // browseSession is one chat's position in the browser.
 type browseSession struct {
@@ -28,6 +31,7 @@ type browseSession struct {
 
 	Post      *pawchive.Post
 	Files     []pawchive.File
+	FilePage  int
 	Selected  map[int]bool
 	PostMsg   int
 	PostPhoto bool
@@ -237,6 +241,7 @@ func (r *Router) openByID(ctx context.Context, chat int64, service, user, postID
 	s.Service, s.User, s.Creator = service, user, creator
 	s.Post = post
 	s.Files = post.Files()
+	s.FilePage = 0
 	s.Selected = map[int]bool{}
 	s.PostMsg, s.PostPhoto = 0, false
 	if len(s.Files) == 0 {
@@ -305,17 +310,25 @@ func postCaption(s *browseSession) string {
 	if date != "" {
 		fmt.Fprintf(&b, "%s · ", date)
 	}
-	fmt.Fprintf(&b, "%d archivos\n\n", len(s.Files))
-	for i, f := range s.Files {
-		if i == 8 {
-			fmt.Fprintf(&b, "… y %d más\n", len(s.Files)-8)
-			break
-		}
+	pages := filePages(s.Files)
+	if s.FilePage >= pages {
+		s.FilePage = pages - 1
+	}
+	if s.FilePage < 0 {
+		s.FilePage = 0
+	}
+	fmt.Fprintf(&b, "%d archivos", len(s.Files))
+	if pages > 1 {
+		fmt.Fprintf(&b, " · página %d/%d", s.FilePage+1, pages)
+	}
+	b.WriteString("\n\n")
+	start, end := fileRange(s.Files, s.FilePage)
+	for i := start; i < end; i++ {
 		box := "☐"
 		if s.Selected[i] {
 			box = "☑"
 		}
-		fmt.Fprintf(&b, "%s %02d. %s\n", box, i+1, truncRunes(f.Name, 46))
+		fmt.Fprintf(&b, "%s %02d. %s\n", box, i+1, truncRunes(s.Files[i].Name, 46))
 	}
 	out := b.String()
 	if len([]rune(out)) > 1000 {
@@ -324,17 +337,49 @@ func postCaption(s *browseSession) string {
 	return out
 }
 
+func filePages(files []pawchive.File) int {
+	if len(files) == 0 {
+		return 1
+	}
+	return (len(files) + filePageSize - 1) / filePageSize
+}
+
+func fileRange(files []pawchive.File, page int) (int, int) {
+	start := page * filePageSize
+	if start > len(files) {
+		start = len(files)
+	}
+	end := start + filePageSize
+	if end > len(files) {
+		end = len(files)
+	}
+	return start, end
+}
+
 func fileKeyboard(s *browseSession) [][]Button {
 	var rows [][]Button
-	for i, f := range s.Files {
-		if i == 8 {
-			break
-		}
+	start, end := fileRange(s.Files, s.FilePage)
+	for i := start; i < end; i++ {
 		box := "☐"
 		if s.Selected[i] {
 			box = "☑"
 		}
-		rows = append(rows, []Button{{Text: fmt.Sprintf("%s %02d %s", box, i+1, truncRunes(f.Name, 34)), Data: fmt.Sprintf("t:%d", i)}})
+		rows = append(rows, []Button{{
+			Text: fmt.Sprintf("%s %02d %s", box, i+1, truncRunes(s.Files[i].Name, 34)),
+			Data: fmt.Sprintf("t:%d", i),
+		}})
+	}
+	if pages := filePages(s.Files); pages > 1 {
+		var nav []Button
+		if s.FilePage > 0 {
+			nav = append(nav, Button{Text: "◀ Archivos", Data: fmt.Sprintf("f:%d", s.FilePage-1)})
+		}
+		if s.FilePage < pages-1 {
+			nav = append(nav, Button{Text: "Archivos ▶", Data: fmt.Sprintf("f:%d", s.FilePage+1)})
+		}
+		if len(nav) > 0 {
+			rows = append(rows, nav)
+		}
 	}
 	sel := 0
 	for _, v := range s.Selected {
@@ -427,6 +472,15 @@ func (r *Router) browseCallback(ctx context.Context, cb *CallbackQuery) []Reply 
 		rep := r.postReply(chat, s)
 		rep.CallbackID = cb.ID
 		return []Reply{rep}
+	case "f":
+		var n int
+		fmt.Sscanf(parts[len(parts)-1], "%d", &n)
+		if n >= 0 && n < filePages(s.Files) {
+			s.FilePage = n
+		}
+		rep := r.postReply(chat, s)
+		rep.CallbackID = cb.ID
+		return []Reply{rep}
 	case "d":
 		if s.Post == nil {
 			return []Reply{{ChatID: chat, Answer: "Abre un post primero."}}
@@ -477,6 +531,7 @@ func (r *Router) browseCallback(ctx context.Context, cb *CallbackQuery) []Reply 
 		rep.Delete = s.PostMsg
 		rep.CallbackID = cb.ID
 		s.Post, s.Files, s.Selected, s.PostMsg, s.PostPhoto = nil, nil, map[int]bool{}, 0, false
+		s.FilePage = 0
 		return []Reply{rep}
 	}
 	return []Reply{{ChatID: chat, Answer: "Ese botón ya no vale."}}

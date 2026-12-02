@@ -28,7 +28,9 @@ No puede borrar archivos, vaciar el índice, elegir rutas ni ejecutar comandos.
 ```
 
 Pide el token, lo verifica con `getMe`, lo guarda **cifrado con DPAPI** en
-`%APPDATA%\PawchiveExtractor\bot.json` y muestra un código de emparejamiento:
+`%APPDATA%\PawchiveExtractor\bot.json` y muestra un código de emparejamiento.
+Si el bot ya está corriendo, reinícialo después del setup para que use el token
+nuevo.
 
 ```
 Código de emparejamiento: 7KQ4M2
@@ -82,7 +84,8 @@ acceso directo. Si mueves la carpeta del proyecto, edita su ruta.
 ## Buscar artistas
 
 - `/artista <nombre>` o **envía el nombre directamente** (sin enlace): busca en
-  el catálogo completo del sitio y devuelve hasta 10 coincidencias.
+  el catálogo completo del sitio y devuelve hasta 10 coincidencias. La app de
+  escritorio usa el mismo catálogo para su buscador de creadores.
 - Orden: exacto, empieza por, contiene, y luego parecido por distancia de
   edición (tolera erratas); la popularidad solo desempata.
 - Cada resultado es un botón que abre sus posts con `/ver`.
@@ -98,7 +101,8 @@ acceso directo. Si mueves la carpeta del proyecto, edita su ruta.
   cuando avanzas, así un creador con cientos de entradas no cuesta 10 peticiones
   de golpe.
 - Al abrir un post se envía su **preview** (800 px) con la lista de archivos.
-- Cada archivo es una casilla `☐/☑`; `⬇️ Seleccionados (N)` encola solo esos.
+- Cada archivo es una casilla `☐/☑`, en páginas de 8: `◀ Archivos` / `Archivos ▶`
+  para los posts con más archivos. `⬇️ Seleccionados (N)` encola solo esos.
 - `⬇️ Todo` encola el post completo y `🖼 Previews` manda un álbum con hasta 8
   previews.
 - `◀ Volver` cierra el post y deja la lista donde estaba.
@@ -141,7 +145,8 @@ registrados se omiten.
 - Un creador se expande en posts al empezar (máx. 2.000), conservando el orden
   de la API. Cada post se descarga con el motor normal (HD → firmada → preview,
   WebP, dedupe por hash).
-- Un fallo de post no detiene el lote; se reintenta una vez y se anota.
+- Un fallo de post no detiene el lote; se reintenta una vez a los 30 s y, si
+  vuelve a fallar, se anota en el resumen.
 - El resumen final llega al terminar el último post del lote; `/detalle` guarda
   el desglose.
 

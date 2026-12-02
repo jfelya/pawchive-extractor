@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 var errTest = errors.New("boom")
@@ -132,5 +133,30 @@ func TestPausePersistsAndBatchPending(t *testing.T) {
 	}
 	if n := reopened.ClearFinished(); n != 0 {
 		t.Fatalf("cleared %d unfinished jobs", n)
+	}
+}
+
+func TestRequeueDelaysTheRetry(t *testing.T) {
+	q, _ := newQueue(t)
+	ids, err := q.Add([]Job{{Batch: "b", Kind: KindPost, Service: "patreon", User: "1", PostID: "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := q.Next(); !ok {
+		t.Fatal("job did not start")
+	}
+	if err := q.Requeue(ids[0], 40*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := q.Next(); ok {
+		t.Fatal("a delayed job must not start early")
+	}
+	time.Sleep(60 * time.Millisecond)
+	job, ok, err := q.Next()
+	if err != nil || !ok {
+		t.Fatalf("retry did not become ready: ok=%v err=%v", ok, err)
+	}
+	if job.ID != ids[0] || job.Attempts != 2 {
+		t.Fatalf("unexpected retry: %+v", job)
 	}
 }

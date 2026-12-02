@@ -74,6 +74,10 @@ func (a *App) startup(ctx context.Context) {
 			runtime.EventsEmit(a.ctx, "index:verified", res)
 		}
 	}()
+	go func() {
+		// Warm the creator catalogue so the first directory search is instant.
+		_ = a.core.WarmCreators(a.ctx)
+	}()
 }
 
 func (a *App) ready() error {

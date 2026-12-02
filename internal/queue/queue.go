@@ -71,6 +71,7 @@ type Job struct {
 	Status     Status    `json:"status"`
 	Attempts   int       `json:"attempts"`
 	Error      string    `json:"error,omitempty"`
+	NotBefore  time.Time `json:"not_before,omitempty"`
 	AddedAt    time.Time `json:"added_at"`
 	StartedAt  time.Time `json:"started_at,omitempty"`
 	FinishedAt time.Time `json:"finished_at,omitempty"`
@@ -147,13 +148,34 @@ func (q *Queue) Next() (Job, bool, error) {
 		if q.doc.Jobs[i].Status != StatusQueued {
 			continue
 		}
+		if !q.doc.Jobs[i].NotBefore.IsZero() && q.doc.Jobs[i].NotBefore.After(time.Now()) {
+			continue
+		}
 		q.doc.Jobs[i].Status = StatusRunning
 		q.doc.Jobs[i].StartedAt = time.Now().UTC()
+		q.doc.Jobs[i].NotBefore = time.Time{}
 		q.doc.Jobs[i].Attempts++
 		job := q.doc.Jobs[i]
 		return job, true, q.saveLocked()
 	}
 	return Job{}, false, nil
+}
+
+// Requeue puts a job back in the queue after a delay, usually to retry a
+// transient failure. It keeps its attempt counter.
+func (q *Queue) Requeue(id string, after time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := q.findLocked(id)
+	if i < 0 {
+		return errors.New("queue: job not found")
+	}
+	j := &q.doc.Jobs[i]
+	j.Status = StatusQueued
+	j.Error = ""
+	j.StartedAt = time.Time{}
+	j.NotBefore = time.Now().Add(after)
+	return q.saveLocked()
 }
 
 // Finish records the outcome of a job.
@@ -167,6 +189,7 @@ func (q *Queue) Finish(id string, st Stats, jobErr error) error {
 	j := &q.doc.Jobs[i]
 	j.Stats = st
 	j.FinishedAt = time.Now().UTC()
+	j.NotBefore = time.Time{}
 	if jobErr != nil {
 		j.Status = StatusFailed
 		j.Error = jobErr.Error()
@@ -214,6 +237,7 @@ func (q *Queue) ResetRunning() int {
 		if q.doc.Jobs[i].Status == StatusRunning {
 			q.doc.Jobs[i].Status = StatusQueued
 			q.doc.Jobs[i].StartedAt = time.Time{}
+			q.doc.Jobs[i].NotBefore = time.Time{}
 			q.doc.Jobs[i].Error = ""
 			n++
 		}

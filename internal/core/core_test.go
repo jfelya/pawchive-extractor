@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/disintegration/imaging"
 
@@ -140,6 +141,30 @@ func (f *fakeFetcher) Fetch(_ context.Context, cands []resolve.Candidate, dest s
 	return download.Result{Path: dest, Source: cands[0].Source, Bytes: int64(len(f.data)), SHA256: "deadbeef", Kind: "image"}, nil
 }
 
+func TestFindCreatorsUsesCachedCatalogue(t *testing.T) {
+	dir := t.TempDir()
+	cache := `{"loadedAt":"` + time.Now().UTC().Format(time.RFC3339) + `","items":[` +
+		`{"id":"5043939","name":"Lewdua","public_id":"lewdua","service":"patreon","favorited":3062},` +
+		`{"id":"44514730","name":"Lewdia","public_id":"lewdia","service":"fanbox","favorited":3}]}`
+	if err := os.WriteFile(filepath.Join(dir, "creators-cache.json"), []byte(cache), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := c.FindCreators(context.Background(), "lewdia", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) < 2 || hits[0].Name != "Lewdia" || hits[0].User != "44514730" {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if hits[1].Name != "Lewdua" {
+		t.Fatalf("similar name missing: %+v", hits)
+	}
+}
+
 func TestDownloadPostConvertsSkipsAndEmits(t *testing.T) {
 	dir := t.TempDir()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -177,7 +202,11 @@ func TestDownloadPostConvertsSkipsAndEmits(t *testing.T) {
 	}
 
 	var files []Event
+	var postTotal int64
 	c.SetEventSink(func(e Event) {
+		if e.Type == "post" {
+			postTotal = e.Total
+		}
 		if e.Type == "file" {
 			files = append(files, e)
 		}
@@ -205,6 +234,20 @@ func TestDownloadPostConvertsSkipsAndEmits(t *testing.T) {
 	}
 	if len(files) != 1 {
 		t.Fatalf("expected one file event, got %d", len(files))
+	}
+	if postTotal != 1 {
+		t.Fatalf("post event total = %d", postTotal)
+	}
+	rec, ok := c.IDX.GetKey(store.PostKey("patreon", "9", "/data/abc.png"))
+	if !ok {
+		t.Fatal("record missing")
+	}
+	st, err := os.Stat(res[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Bytes != st.Size() {
+		t.Fatalf("index bytes = %d, file size = %d", rec.Bytes, st.Size())
 	}
 
 	res, err = c.DownloadPost(context.Background(), req)

@@ -21,7 +21,7 @@ type Engine interface {
 	CreatorName(ctx context.Context, service, user string) string
 	CreatorTotal(ctx context.Context, service, user string) int
 	TopCreators(ctx context.Context, n int) ([]core.CreatorHit, error)
-	CreatorCatalogue(ctx context.Context) ([]pawchive.Creator, error)
+	FindCreators(ctx context.Context, q string, limit int) ([]core.CreatorHit, error)
 	ListPosts(ctx context.Context, service, user string, offset int, query string) ([]pawchive.PostSummary, error)
 	SearchPosts(ctx context.Context, q string, offset int) ([]pawchive.PostSummary, error)
 	GetPost(ctx context.Context, service, user, id string) (*pawchive.Post, error)
@@ -75,7 +75,6 @@ type Router struct {
 	Detail  func() string
 	Mute    func(time.Duration)
 	SaveCfg func(Config) error
-	Cat     *Catalogue
 	Log     *Logger
 
 	mu       sync.Mutex
@@ -373,7 +372,11 @@ func (r *Router) queueText() string {
 		}
 		label := j.Title
 		if label == "" {
-			label = "post " + j.PostID
+			if j.PostID != "" {
+				label = "post " + j.PostID
+			} else {
+				label = "lote de creador"
+			}
 		}
 		fmt.Fprintf(&b, "%s %s %s — %s\n", mark, j.ID, j.Creator, label)
 		shown++

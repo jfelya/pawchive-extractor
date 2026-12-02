@@ -114,6 +114,8 @@ func (c *Core) DownloadPost(ctx context.Context, req Request) ([]FileResult, err
 		jobs = append(jobs, dlJob{file: f, dest: dest, index: pos})
 	}
 
+	c.emit(Event{Type: "post", PostID: post.ID, Total: int64(len(jobs))})
+
 	workers := cfg.Concurrency
 	if workers < 1 {
 		workers = 1
@@ -220,6 +222,7 @@ func (c *Core) downloadOne(ctx context.Context, cfg Config, service, user string
 			result.Path = out.Output
 			result.Bytes = out.Bytes
 			rec.Dest = out.Output
+			rec.Bytes = out.Bytes
 			if !cfg.KeepOriginal && fileExists(out.Output) && out.Bytes > 0 {
 				_ = os.Remove(j.dest)
 			}

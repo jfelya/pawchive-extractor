@@ -236,24 +236,70 @@ func (c *Core) TopCreators(ctx context.Context, n int) ([]CreatorHit, error) {
 	return hits, nil
 }
 
-// CreatorCatalogue downloads the full creator list (~18 MB) used for fuzzy
-// search. Callers should cache it.
+// CreatorCatalogue downloads the full creator list (~18 MB). Kept for callers
+// that need the raw models; Core.SearchCreators caches it.
 func (c *Core) CreatorCatalogue(ctx context.Context) ([]pawchive.Creator, error) {
 	return c.API.Creators(ctxOr(ctx))
 }
 
-// SearchCreators queries the site's creator directory so creators that are not
-// in the local index can be discovered. It parses text only.
+// WarmCreators downloads the creator catalogue if it is missing or stale, so
+// the first search is instant. The app and the bot share the cache file.
+func (c *Core) WarmCreators(ctx context.Context) error {
+	if c.Cat == nil {
+		return nil
+	}
+	return c.Cat.Ensure(ctxOr(ctx), c.API.Creators)
+}
+
+// SearchCreators finds creators by name. Names are matched against the cached
+// full catalogue: exact, prefix, substring, then edit distance for typos.
 func (c *Core) SearchCreators(ctx context.Context, query string) ([]CreatorHit, error) {
+	return c.FindCreators(ctx, query, 30)
+}
+
+// FindCreators is SearchCreators with an explicit result limit.
+func (c *Core) FindCreators(ctx context.Context, query string, limit int) ([]CreatorHit, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return c.ListCreators(ctx)
 	}
-	body, err := c.API.GetText(ctxOr(ctx), "/artists?q="+url.QueryEscape(q))
-	if err != nil {
+	if c.Cat == nil {
+		return nil, nil
+	}
+	if err := c.Cat.Ensure(ctxOr(ctx), c.API.Creators); err != nil && c.Cat.Len() == 0 {
 		return nil, err
 	}
-	return parseCreators(body), nil
+	items := c.Cat.Search(q, limit)
+	out := make([]CreatorHit, 0, len(items))
+	for _, it := range items {
+		if it.ID == "" {
+			continue
+		}
+		name := it.Name
+		if name == "" {
+			name = it.PublicID
+		}
+		out = append(out, CreatorHit{
+			Service:      it.Service,
+			User:         it.ID,
+			Name:         name,
+			ServiceLabel: serviceLabel(it.Service),
+			IconURL:      "https://pawchive.pw/icons/" + it.Service + "/" + it.ID,
+		})
+	}
+	return out, nil
+}
+
+func serviceLabel(service string) string {
+	switch service {
+	case "patreon":
+		return "Patreon"
+	case "fanbox":
+		return "Fanbox"
+	case "discord":
+		return "Discord"
+	}
+	return service
 }
 
 func parseCreators(body string) []CreatorHit {

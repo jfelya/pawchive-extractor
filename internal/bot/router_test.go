@@ -34,8 +34,32 @@ func (f *fakeEngine) TopCreators(context.Context, int) ([]core.CreatorHit, error
 		{Service: "patreon", User: "79018763", Name: "AlexTheAnteater", ServiceLabel: "Patreon"},
 	}, nil
 }
-func (f *fakeEngine) CreatorCatalogue(context.Context) ([]pawchive.Creator, error) {
-	return f.creators, nil
+func (f *fakeEngine) FindCreators(_ context.Context, q string, limit int) ([]core.CreatorHit, error) {
+	q = strings.ToLower(strings.TrimSpace(q))
+	var out []core.CreatorHit
+	for _, c := range f.creators {
+		name := strings.ToLower(c.Name + " " + c.PublicID)
+		if q == "" || strings.Contains(name, q) {
+			out = append(out, core.CreatorHit{
+				Service: c.Service, User: c.ID, Name: c.Name,
+				ServiceLabel: "Patreon",
+			})
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func sampleCreators() []pawchive.Creator {
+	return []pawchive.Creator{
+		{ID: "5043939", Name: "Lewdua", PublicID: "lewdua", Service: "patreon", Favorited: 3062},
+		{ID: "44514730", Name: "Lewdia", PublicID: "lewdia", Service: "fanbox", Favorited: 3},
+		{ID: "59261102", Name: "EggCandy", PublicID: "eggcandy", Service: "fanbox", Favorited: 4333},
+		{ID: "3295915", Name: "Maplestar", PublicID: "maplestar", Service: "patreon", Favorited: 2000},
+		{ID: "79018763", Name: "AlexTheAnteater", PublicID: "alextheanteater", Service: "patreon", Favorited: 318},
+	}
 }
 func (f *fakeEngine) ListPosts(_ context.Context, _, _ string, offset int, query string) ([]pawchive.PostSummary, error) {
 	f.query = query

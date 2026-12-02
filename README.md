@@ -23,6 +23,9 @@ obtiene por HTTP + JSON, sin ejecutar su JavaScript.
 El script compila y deja `PawchiveExtractor.exe` en la **raíz del proyecto**
 (también en `build\bin`) y `PawchiveBot.exe` en la raíz. Son portables: un
 archivo cada uno, sin instalador.
+El icono del bot va incrustado en `cmd/bot/rsrc_windows_amd64.syso`; si cambias
+`build/windows/icon.ico`, regenéralo con
+`rsrc -ico build/windows/icon.ico -o cmd/bot/rsrc_windows_amd64.syso`.
 `cwebp.exe` va embebido con SHA-256 fijado y se extrae a la caché del usuario
 en el primer uso.
 
@@ -46,9 +49,9 @@ Encola descargas desde el móvil con el mismo motor, índice y carpeta que la ap
 
 Envía un enlace de post (se encola al momento) o de creador (descargar todo o
 ver posts). `/artistas` muestra el top 10 real de pawchive; `/artista <nombre>`
-busca por nombre o parecido; `/ver <enlace>` navega con previews y casillas para
-elegir archivos; `/buscar <texto>` busca posts. Además: `/estado`, `/cola`,
-`/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
+busca por nombre o parecido; `/ver <enlace>` navega con previews y casillas
+(paginadas de 8 en 8) para elegir archivos; `/buscar <texto>` busca posts.
+Además: `/estado`, `/cola`, `/pausa`, `/reanudar`, `/cancelar <id>`, `/detalle`.
 El bot arranca solo al iniciar sesión (acceso directo `Pawchive Bot` en
 `shell:startup` → `PawchiveBot.exe`).
 El PC debe estar encendido: las descargas corren aquí. Guía completa:
@@ -80,7 +83,8 @@ El PC debe estar encendido: las descargas corren aquí. Guía completa:
 - Tras una conversión verificada, el original se elimina: la carpeta queda solo
   con los WebP. Se puede reactivar con "Conservar originales".
 - El procesado y la descarga no abren ventanas de consola.
-- Pestaña **Creadores** con el directorio general del sitio.
+- Pestaña **Creadores** con el directorio general del sitio y búsqueda por
+  nombre o parecido sobre el catálogo completo (compartido con el bot).
 - Si el upscale está activo, los previews además se amplían con Lanczos y el
   WebP resultante se limita a ~2× el peso del preview original.
 - El visor ajusta la imagen a la ventana, sin scroll y manteniendo proporción.

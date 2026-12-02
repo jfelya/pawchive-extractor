@@ -1,4 +1,4 @@
-package bot
+package creators
 
 import (
 	"context"
@@ -25,13 +25,14 @@ type catalogueDoc struct {
 // instant after the first load (~18 MB, ~100k entries).
 type Catalogue struct {
 	mu       sync.RWMutex
+	loadMu   sync.Mutex
 	path     string
 	items    []pawchive.Creator
 	loadedAt time.Time
 }
 
-// OpenCatalogue loads the cache when present. A corrupt cache is ignored.
-func OpenCatalogue(path string) *Catalogue {
+// Open loads the cache when present. A corrupt cache is ignored.
+func Open(path string) *Catalogue {
 	c := &Catalogue{path: path}
 	b, err := os.ReadFile(path)
 	if err != nil || len(b) == 0 {
@@ -56,6 +57,10 @@ func (c *Catalogue) Len() int {
 // Ensure loads the catalogue when empty or older than a week. When the fetch
 // fails, a stale cache is still used rather than returning nothing.
 func (c *Catalogue) Ensure(ctx context.Context, fetch func(context.Context) ([]pawchive.Creator, error)) error {
+	// Serialize loads so a warm-up and a first search do not download twice.
+	c.loadMu.Lock()
+	defer c.loadMu.Unlock()
+
 	c.mu.RLock()
 	fresh := len(c.items) > 0 && time.Since(c.loadedAt) < catalogueTTL
 	c.mu.RUnlock()
